@@ -229,6 +229,40 @@ const server = http.createServer((req, res) => {
     await evaluateMain('__releaseElectron.dialog.showOpenDialog = globalThis.__portableOpenDialog; delete globalThis.__portableOpenDialog;');
   }
 
+  const droppedTxt = path.join(sandbox, '拖放续读.txt');
+  fs.copyFileSync(movedTxt, droppedTxt);
+  await evaluate(() => __gaiaDebug.backToLibrary());
+  await evaluateMain(`(async () => {
+    const debuggerClient = __releaseElectron.BrowserWindow.getAllWindows()[0].webContents.debugger;
+    debuggerClient.attach('1.3');
+    try {
+      const data = { items: [], files: [${JSON.stringify(droppedTxt)}], dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) {
+        await debuggerClient.sendCommand('Input.dispatchDragEvent', { type, x: 450, y: 285, data });
+      }
+    } finally { debuggerClient.detach(); }
+    return true;
+  })()`);
+  await poll(() => evaluate((file) => state.current?.path === file && state.current.readyForReading, droppedTxt));
+  check('Packaged native file drop opens a new book in temporary reading mode',
+    await evaluate(() => !$('btn-keep-book').hidden && __gaiaDebug.getView() === 'reader'));
+  const temporaryPage = await evaluate(async () => {
+    await __gaiaDebug.nextPage();
+    await __gaiaDebug.addBookmark();
+    return __gaiaDebug.getPaginatorPage();
+  });
+  const userData = () => JSON.parse(fs.readFileSync(path.join(sandbox, 'gaia-reading.json'), 'utf8'));
+  const beforeKeep = userData();
+  check('Packaged temporary book progress and bookmark stay in memory before joining the shelf',
+    temporaryPage > 0 && !beforeKeep.library.some((item) => item.path === droppedTxt) &&
+    !beforeKeep.progress?.[droppedTxt] && !beforeKeep.bookmarks?.[droppedTxt]);
+  await evaluate(() => $('btn-keep-book').click());
+  await poll(() => evaluate(() => $('btn-keep-book').hidden && !bookImporter.busy));
+  const afterKeep = userData();
+  check('Packaged keep-book action saves the dropped book, current page and bookmark together',
+    afterKeep.library.some((item) => item.path === droppedTxt) && afterKeep.progress?.[droppedTxt]?.page === temporaryPage &&
+    afterKeep.bookmarks?.[droppedTxt]?.length === 1);
+
   const mobi = makeMobi7(sandbox, '<h1>第一章</h1><p>' + '这是一段用于实际便携程序验证的文字。'.repeat(300) + '</p>');
   await evaluate(book => __gaiaDebug.openBook(book), mobi);
   await wait(300);

@@ -52,7 +52,7 @@ foreach ($file in $archive) {
 }
 
 $reportRoot = Join-Path $dist "reports\$version"
-foreach ($suite in @('reader-ui', 'mobi-images', 'epub-font', 'mobi-reading', 'chinese-models', 'page-turn', 'ai-reading')) {
+foreach ($suite in @('reader-ui', 'mobi-images', 'epub-font', 'mobi-reading', 'chinese-models', 'page-turn', 'ai-reading', 'book-drop')) {
     $suiteRoot = Join-Path $reportRoot $suite
     if ($suite -ne 'reader-ui' -and -not (Test-Path -LiteralPath $suiteRoot)) { continue }
     $report = Get-Content -LiteralPath (Join-Path $suiteRoot 'report.json') -Raw | ConvertFrom-Json

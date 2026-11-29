@@ -97,3 +97,10 @@ test('1.1.10 发布说明列出书架搜索、书籍重新定位和 TXT 续读�
   const notes = fs.readFileSync(path.join(project, 'RELEASE_NOTES_1.1.10.md'), 'utf8');
   for (const value of ['书架搜索', '书籍重新定位', 'TXT 续读修复']) assert.ok(notes.includes(value), value);
 });
+
+test('1.1.11 发布说明覆盖拖入即读、临时记录和批量加入书架', () => {
+  const notes = fs.readFileSync(path.join(project, 'RELEASE_NOTES_1.1.11.md'), 'utf8');
+  for (const value of ['拖进来就读', '临时阅读', '加入书架', '书签、划线和笔记', '全部加入书架']) {
+    assert.ok(notes.includes(value), value);
+  }
+});
