@@ -69,6 +69,9 @@ const {
   sameChapterSource,
 } = window.GaiaAi;
 const { findInText: findBookSearchMatches, searchSections: searchBookSections } = window.GaiaBookSearch;
+const { pathKey: bookPathKey, READING_RECORD_KEYS } = window.GaiaBookImport;
+const temporaryBooks = new Map();
+const bookDropTargets = new WeakSet();
 const readerWheelGate = createWheelGate({ threshold: 60, cooldown: 250 });
 const pdfZoomRuntime = { timer: 0, anchor: null };
 let bookSearchTimer = 0;
@@ -88,6 +91,11 @@ let bookImportReturnFocus = null;
 let bookImportPickerBusy = false;
 let bookActivationPending = false;
 let bookRelocationBusy = false;
+let bookDropBusy = false;
+let keepBookPending = false;
+let promotionSave = null;
+let bookDropLeaveTimer = 0;
+let bookDropStatusTimer = 0;
 let bookAvailabilityCheck = 0;
 let missingBookPaths = new Set();
 
@@ -110,6 +118,11 @@ const els = {
   readerTitle: $('reader-title'),
   readerContent: $('reader-content'),
   readerStatus: $('reader-status'),
+  keepBook: $('btn-keep-book'),
+  bookDropHint: $('book-drop-hint'),
+  bookDropStatus: $('book-drop-status'),
+  bookDropDialog: $('book-drop-dialog'),
+  bookDropList: $('book-drop-list'),
   pdfZoomControls: $('pdf-zoom-controls'),
   pdfZoomValue: $('pdf-zoom-value'),
   pdfPairing: $('btn-pdf-pairing'),
@@ -261,20 +274,34 @@ function saveLibrary() {
   return window.api.stateSet('library', state.library);
 }
 
-function saveBookmarksNow() {
-  return window.api.stateSet('bookmarks', state.bookmarks);
+function temporaryBook(path) {
+  return temporaryBooks.get(bookPathKey(path));
 }
 
-function saveAnnotationsNow() {
-  return window.api.stateSet('annotations', state.annotations);
+function readingRecords(key, path) {
+  return temporaryBook(path)?.records[key] || state[key];
+}
+
+async function saveReadingRecords(key) {
+  if (promotionSave) await promotionSave.catch(() => {});
+  return window.api.stateSet(key, state[key]);
+}
+
+function editReadingRecords(key, path, edit) {
+  const session = temporaryBook(path);
+  const data = session ? session.records : state;
+  data[key] = edit(data[key]);
+  return session ? Promise.resolve() : saveReadingRecords(key);
 }
 
 function saveProgress(pathKey, value) {
-  state.progress[pathKey] = Object.assign({}, state.progress[pathKey], value, { updatedAt: Date.now() });
+  const progress = readingRecords('progress', pathKey);
+  progress[pathKey] = Object.assign({}, progress[pathKey], value, { updatedAt: Date.now() });
+  if (temporaryBook(pathKey)) return;
   const now = Date.now();
   if (now - (lastProgressSave[pathKey] || 0) > 600) {
     lastProgressSave[pathKey] = now;
-    window.api.stateSet('progress', state.progress);
+    void saveReadingRecords('progress');
   }
 }
 
@@ -602,7 +629,7 @@ function setShelfStatus(message, isError = false) {
 }
 
 async function activateShelfBook(book, card) {
-  if (bookActivationPending) return;
+  if (bookActivationPending || bookDropBusy) return;
   bookActivationPending = true;
   try {
     const [missing] = await window.api.missingBookFiles([book.path]);
@@ -668,18 +695,71 @@ async function addToLibrary(meta) {
   renderLibrary();
 }
 
-const bookImporter = window.GaiaBookImport.createBookImporter({
-  getLibrary: () => state.library,
-  metadata: (filePath) => window.api.metadata(filePath),
-  cancelMetadata: () => window.api.cancelBookImport(),
-  commit: async (meta) => {
+function updateKeepBookButton() {
+  els.keepBook.hidden = !state.current || !temporaryBook(state.current.path);
+  els.keepBook.disabled = keepBookPending;
+  els.keepBook.querySelector('span').textContent = keepBookPending ? '保存中…' : '加入书架';
+  els.keepBook.setAttribute('aria-busy', String(keepBookPending));
+}
+
+async function commitImportedBook(meta) {
+  const session = temporaryBook(meta.path);
+  if (!session) {
     state.library.push(meta);
     try { await saveLibrary(); }
     catch (error) {
       state.library = state.library.filter((book) => book !== meta);
       throw error;
     }
-  },
+    return;
+  }
+
+  const book = { ...meta, path: session.book.path };
+  if (state.current?.path === book.path) captureReaderProgress();
+  const records = {};
+  for (const key of READING_RECORD_KEYS) {
+    if (Object.hasOwn(session.records[key], book.path)) records[key] = session.records[key][book.path];
+    else if (Object.hasOwn(state[key], book.path)) records[key] = null;
+  }
+  promotionSave = (async () => {
+    await window.api.keepTemporaryBook(book, records);
+    state.library.push(book);
+    for (const key of READING_RECORD_KEYS) {
+      const latest = session.records[key][book.path] ?? null;
+      if (latest === null) delete state[key][book.path];
+      else state[key][book.path] = latest;
+      if ((records[key] ?? null) !== latest) {
+        // Saves queued during the checkpoint must use the now-persistent records.
+        void saveReadingRecords(key).catch((error) => console.error(error));
+      }
+    }
+    temporaryBooks.delete(bookPathKey(book.path));
+    let anchor;
+    let width;
+    let height;
+    if (state.current?.path === book.path) {
+      anchor = captureReaderLayoutAnchor();
+      width = els.readerContent.clientWidth;
+      height = els.readerContent.clientHeight;
+      state.current.title = book.title || book.path;
+      state.current.cover = book.cover || '';
+      els.readerTitle.textContent = state.current.title;
+      readingStatsRuntime.lastTickAt = Date.now();
+    }
+    updateKeepBookButton();
+    if (anchor && !views.reader.hidden && (els.readerContent.clientWidth !== width || els.readerContent.clientHeight !== height)) {
+      scheduleReaderLayoutRefresh(anchor);
+    }
+  })();
+  try { await promotionSave; }
+  finally { promotionSave = null; }
+}
+
+const bookImporter = window.GaiaBookImport.createBookImporter({
+  getLibrary: () => state.library,
+  metadata: (filePath) => window.api.metadata(filePath),
+  cancelMetadata: () => window.api.cancelBookImport(),
+  commit: commitImportedBook,
   onProgress: ({ index, total, path: filePath, added }) => {
     const name = filePath.split(/[\\/]/).pop();
     els.importStatus.textContent = '正在导入 ' + index + '/' + total + ' · 已保存 ' + added + ' 本 · ' + name.slice(0, 36) + (name.length > 36 ? '…' : '');
@@ -724,7 +804,7 @@ async function importPaths(paths) {
 }
 
 function openBookImportChooser(fromHome) {
-  if (bookImportPickerBusy || bookImporter.busy || bookRelocationBusy) return;
+  if (bookImportPickerBusy || bookImporter.busy || bookRelocationBusy || bookDropBusy) return;
   bookImportFromHome = !!fromHome;
   bookImportReturnFocus = document.activeElement;
   els.bookImportOverlay.hidden = false;
@@ -742,7 +822,7 @@ function closeBookImportChooser(options) {
 }
 
 async function chooseBookImportSource(source) {
-  if (bookImportPickerBusy || bookImporter.busy || bookRelocationBusy) return null;
+  if (bookImportPickerBusy || bookImporter.busy || bookRelocationBusy || bookDropBusy) return null;
   bookImportPickerBusy = true;
   setBookImportBusy(true);
   try {
@@ -772,6 +852,161 @@ async function chooseBookImportSource(source) {
   }
 }
 
+function clearBookDropStatus() {
+  window.clearTimeout(bookDropStatusTimer);
+  els.bookDropStatus.hidden = true;
+}
+
+function showBookDropStatus(message) {
+  clearBookDropStatus();
+  els.bookDropStatus.textContent = message;
+  els.bookDropStatus.hidden = false;
+  bookDropStatusTimer = window.setTimeout(() => { els.bookDropStatus.hidden = true; }, 4200);
+}
+
+async function keepCurrentBook() {
+  const c = state.current;
+  if (!c || !temporaryBook(c.path) || keepBookPending) return;
+  if (bookDropBusy || bookImporter.busy || bookRelocationBusy || bookImportPickerBusy) {
+    showBookDropStatus('请先完成当前图书操作。');
+    return;
+  }
+  keepBookPending = true;
+  updateKeepBookButton();
+  try {
+    const result = await importPaths([c.path]);
+    if (result.added) showBookDropStatus('已加入书架，阅读记录已保存。');
+    else showBookDropStatus(result.cancelled ? '已取消加入书架。' : '加入书架失败：' + (result.failures[0]?.message || '请重试。'));
+  } catch (error) {
+    showBookDropStatus('加入书架失败：' + error.message);
+  } finally {
+    keepBookPending = false;
+    updateKeepBookButton();
+  }
+}
+
+async function openDroppedBook(dropped) {
+  const key = bookPathKey(dropped.path);
+  const existing = state.library.find((book) => bookPathKey(book.path) === key);
+  if (existing) missingBookPaths.delete(existing.path);
+  let book = existing || temporaryBooks.get(key)?.book;
+  if (!book) {
+    const records = Object.fromEntries(READING_RECORD_KEYS.map((key) => [
+      key, Object.hasOwn(state[key], dropped.path) ? { [dropped.path]: state[key][dropped.path] } : {},
+    ]));
+    book = { path: dropped.path, title: dropped.title, format: dropped.format };
+    temporaryBooks.set(key, { book, records });
+  }
+  if (state.current?.path === book.path && !views.reader.hidden &&
+      (state.current.rendition || state.current.pdf || state.current.paginator?.doc)) return;
+  if (readerFullscreen) await setReaderFullscreen(false);
+  await flushReaderProgress();
+  await openBook(book);
+}
+
+async function runBookDropAction(action) {
+  if (bookDropBusy || bookImporter.busy || bookImportPickerBusy || bookRelocationBusy || bookActivationPending) {
+    showBookDropStatus('请先完成当前图书操作。');
+    return;
+  }
+  bookDropBusy = true;
+  try { await action(); }
+  catch (error) { showBookDropStatus('无法打开拖入的图书：' + error.message); }
+  finally { bookDropBusy = false; }
+}
+
+function showDroppedBookChoices(books, skipped) {
+  els.bookDropList.replaceChildren();
+  $('book-drop-description').textContent = '选择一本开始读，也可以全部加入书架。' +
+    (skipped ? '已略过 ' + skipped + ' 个无法打开的文件。' : '');
+  for (const book of books) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'book-drop-choice';
+    button.title = book.path;
+    const name = document.createElement('span');
+    name.textContent = book.filename;
+    const format = document.createElement('small');
+    format.textContent = book.format.toUpperCase();
+    button.append(name, format);
+    button.addEventListener('click', () => {
+      els.bookDropDialog.close();
+      void runBookDropAction(() => openDroppedBook(book));
+    });
+    row.appendChild(button);
+    els.bookDropList.appendChild(row);
+  }
+  $('btn-keep-dropped-books').onclick = () => {
+    els.bookDropDialog.close();
+    void runBookDropAction(async () => {
+      closeSettings();
+      await backToLibrary();
+      await importPaths(books.map((book) => book.path));
+    });
+  };
+  els.bookDropDialog.showModal();
+}
+
+function canOpenDroppedBooks() {
+  return !views.home.hidden || !views.library.hidden || !views.reader.hidden;
+}
+
+function hideBookDropHint() {
+  window.clearTimeout(bookDropLeaveTimer);
+  els.bookDropHint.hidden = true;
+}
+
+function isBookFileDrag(event) {
+  return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
+
+function showBookDropHint(event) {
+  if (!isBookFileDrag(event)) return;
+  event.preventDefault();
+  const canOpen = canOpenDroppedBooks() && !els.bookDropDialog.open;
+  event.dataTransfer.dropEffect = canOpen ? 'copy' : 'none';
+  if (!canOpen) return;
+  if (els.bookDropHint.hidden) clearBookDropStatus();
+  window.clearTimeout(bookDropLeaveTimer);
+  els.bookDropHint.hidden = false;
+}
+
+function handleBookDrop(event) {
+  if (!isBookFileDrag(event)) return;
+  event.preventDefault();
+  hideBookDropHint();
+  if (!canOpenDroppedBooks() || els.bookDropDialog.open) return;
+  const files = Array.from(event.dataTransfer.files);
+  void runBookDropAction(async () => {
+    const { books, skipped } = await window.api.describeDroppedBooks(files);
+    if (!books.length) {
+      showBookDropStatus('请选择 EPUB、PDF、TXT、MOBI 或 AZW3 图书文件。');
+      return;
+    }
+    closeBookImportChooser({ restoreFocus: false });
+    clearBookDropStatus();
+    if (books.length === 1) {
+      if (skipped) showBookDropStatus('已略过 ' + skipped + ' 个无法打开的文件。');
+      await openDroppedBook(books[0]);
+    } else showDroppedBookChoices(books, skipped);
+  });
+}
+
+function bindBookDrop(target) {
+  if (bookDropTargets.has(target)) return;
+  bookDropTargets.add(target);
+  target.addEventListener('dragenter', showBookDropHint, true);
+  target.addEventListener('dragover', showBookDropHint, true);
+  target.addEventListener('dragleave', (event) => {
+    if (!isBookFileDrag(event) || event.relatedTarget) return;
+    window.clearTimeout(bookDropLeaveTimer);
+    bookDropLeaveTimer = window.setTimeout(hideBookDropHint, 90);
+  }, true);
+  target.addEventListener('drop', handleBookDrop, true);
+  target.addEventListener('dragend', hideBookDropHint, true);
+}
+
 function removeAiChatsForPaths(paths) {
   const prefixes = paths.map((item) => item + '|');
   for (const key of Object.keys(state.aiChats)) {
@@ -780,7 +1015,7 @@ function removeAiChatsForPaths(paths) {
 }
 
 async function removeFromShelf(book, silent) {
-  if (bookRelocationBusy) return false;
+  if (bookRelocationBusy || bookImporter.busy) return false;
   if (!silent && !window.confirm('确定从书架移除《' + (book.title || book.path) + '》吗？\n只从书架移除，不会删除电脑上的原文件。')) {
     return false;
   }
@@ -792,9 +1027,7 @@ async function removeFromShelf(book, silent) {
   state.selected.delete(book.path);
   await Promise.all([
     saveLibrary(),
-    window.api.stateSet('progress', state.progress),
-    saveBookmarksNow(),
-    saveAnnotationsNow(),
+    ...READING_RECORD_KEYS.map(saveReadingRecords),
   ]);
   renderLibrary();
   return true;
@@ -844,7 +1077,7 @@ function updateManageUI() {
 }
 
 async function batchRemoveSelected(silent) {
-  if (bookRelocationBusy) return false;
+  if (bookRelocationBusy || bookImporter.busy) return false;
   const paths = Array.from(state.selected);
   if (!paths.length) return false;
   const names = paths
@@ -864,9 +1097,7 @@ async function batchRemoveSelected(silent) {
   state.selected.clear();
   await Promise.all([
     saveLibrary(),
-    window.api.stateSet('progress', state.progress),
-    saveBookmarksNow(),
-    saveAnnotationsNow(),
+    ...READING_RECORD_KEYS.map(saveReadingRecords),
   ]);
   if (!state.library.length) exitManageMode();
   else renderLibrary();
@@ -1153,16 +1384,31 @@ function closeReaderContent() {
   state.aiChatInterrupting = false;
   updateAiChatComposer();
   state.current = null;
+  updateKeepBookButton();
   updateTocEdgeAvailability();
+}
+
+function captureReaderProgress() {
+  const c = state.current;
+  if (!c?.readyForReading) return;
+  if (c.format === 'pdf' && c.page) saveProgress(c.path, { page: c.page });
+  if (c.paginator?.doc) updateMobiProgress(true);
+  if (c.rendition?.manager?.views) updateEpubReadingProgress(c, c.rendition.currentLocation());
+}
+
+async function flushReaderProgress() {
+  const c = state.current;
+  if (!c) return;
+  tickReadingStats(Date.now(), true);
+  captureReaderProgress();
+  if (!temporaryBook(c.path)) await saveReadingRecords('progress');
 }
 
 async function backToLibrary() {
   if (state.current) {
-    tickReadingStats(Date.now(), true);
     const c = state.current;
-    if (c.format === 'pdf') saveProgress(c.path, { page: c.page });
-    if (c.paginator) updateMobiProgress(true);
-    await window.api.stateSet('progress', state.progress);
+    await flushReaderProgress();
+    if (state.current !== c) return;
     closeReaderContent();
   }
   showView('library');
@@ -1188,10 +1434,11 @@ async function openBook(book) {
   els.pageNav.hidden = false;
   state.current = { path: book.path, format: book.format, title: book.title || book.path, cover: book.cover || '', percent: 0 };
   const opening = state.current;
+  updateKeepBookButton();
   updateTocEdgeAvailability();
   noteReadingActivity();
   applyGlobalHabits();
-  const savedProg = state.progress[book.path];
+  const savedProg = readingRecords('progress', book.path)[book.path];
   if (savedProg && savedProg.percent != null) {
     updateProgress(savedProg.percent, '进度 ' + savedProg.percent.toFixed(2) + '%');
   }
@@ -1201,13 +1448,14 @@ async function openBook(book) {
     if (book.format === 'epub') await openEpub(book);
     else if (book.format === 'pdf') {
       await openPdf(book);
-      setTocMessage('（本书没有目录）');
+      if (state.current === opening) setTocMessage('（本书没有目录）');
     }
     else if (book.format === 'mobi' || book.format === 'azw3') await openMobi(book);
     else {
       await openTxt(book);
-      setTocMessage('（本书没有目录）');
+      if (state.current === opening) setTocMessage('（本书没有目录）');
     }
+    if (state.current === opening) opening.readyForReading = true;
   } catch (err) {
     if (state.current !== opening) return;
     console.error(err);
@@ -1222,17 +1470,20 @@ function setTocMessage(message) {
 }
 
 async function openEpub(book) {
-    const res = await window.api.readBook(book.path);
+  const current = state.current;
+  const res = await window.api.readBook(book.path);
+  if (state.current !== current) return;
   const buf = toArrayBuffer(toUint8Array(res.data));
   const epub = window.ePub(buf);
-  state.current.epub = epub;
+  current.epub = epub;
   await epub.ready;
-  const current = state.current;
+  if (state.current !== current) return;
   current.chineseScript = window.GaiaChineseScript.normalizeMode(state.prefs.chineseScript);
   if (!current.chineseScript) {
     let sample = '';
     for (const section of epub.spine.spineItems.slice(0, 4)) {
       await section.load(epub.load.bind(epub));
+      if (state.current !== current) return;
       const root = section.document.body || section.document.querySelector('body');
       sample += (root ? root.textContent : '').slice(0, 12000);
       if (sample.length >= 24000) break;
@@ -1251,6 +1502,7 @@ async function openEpub(book) {
     applyReaderStyles(contents);
     window.GaiaEpubContent.bindFootnoteHover(contents.document);
     bindReaderKeyboard(contents.document || contents.window);
+    if (contents.document) bindBookDrop(contents.document);
     bindSelectionDismissal(contents.document);
     return window.GaiaEpubContent.waitForImages(contents.document);
   });
@@ -1269,7 +1521,7 @@ async function openEpub(book) {
     rendition.spread('auto', 700);
   }
   applyEpubTypography();
-  const saved = state.progress[book.path];
+  const saved = readingRecords('progress', book.path)[book.path];
   state.current.displayPercent = saved && saved.percent != null ? saved.percent : 0;
   state.current.locationsDone = false;
   updateProgress(state.current.displayPercent, '进度 ' + state.current.displayPercent.toFixed(2) + '%');
@@ -1506,23 +1758,26 @@ function applyEpubTypography() {
 }
 
 async function openPdf(book) {
+  const c = state.current;
   const res = await window.api.readBook(book.path);
+  if (state.current !== c) return;
   const data = toUint8Array(res.data);
   const pdf = await window.pdfjsLib.getDocument({ data }).promise;
-  state.current.pdf = pdf;
-  state.current.page = 1;
-  state.current.pages = pdf.numPages;
-  state.current.zoom = 1;
-  const pdfSettings = state.progress[book.path] && state.progress[book.path].settings;
-  if (pdfSettings && pdfSettings.zoom) state.current.zoom = pdfSettings.zoom;
-  state.current.zoom = clampPdfZoom(state.current.zoom);
-  state.current.pdfZoomMode = normalizePdfZoomMode(pdfSettings && pdfSettings.pdfZoomMode);
-  state.current.pdfPairing = normalizePdfPairing(pdfSettings && pdfSettings.pdfPairing);
-  state.current.pdfTextRoots = new Map();
-  state.current.pdfVisiblePages = [];
-  state.current.pdfRenderVersion = 0;
-  const saved = state.progress[book.path];
-  if (saved && saved.page >= 1 && saved.page <= pdf.numPages) state.current.page = saved.page;
+  if (state.current !== c) {
+    await pdf.destroy();
+    return;
+  }
+  const saved = readingRecords('progress', book.path)[book.path];
+  const settings = saved?.settings;
+  c.pdf = pdf;
+  c.page = saved?.page >= 1 && saved.page <= pdf.numPages ? saved.page : 1;
+  c.pages = pdf.numPages;
+  c.zoom = clampPdfZoom(settings?.zoom || 1);
+  c.pdfZoomMode = normalizePdfZoomMode(settings?.pdfZoomMode);
+  c.pdfPairing = normalizePdfPairing(settings?.pdfPairing);
+  c.pdfTextRoots = new Map();
+  c.pdfVisiblePages = [];
+  c.pdfRenderVersion = 0;
   await renderPdfPage();
 }
 
@@ -2149,7 +2404,7 @@ async function openMobi(book) {
   state.current.paginator.setTextContrast(state.prefs.readerTextContrast);
   state.current.paginator.setMargin(state.prefs.marginPct != null ? state.prefs.marginPct : 8);
   applyMobiTypography();
-  const saved = state.progress[book.path];
+  const saved = readingRecords('progress', book.path)[book.path];
   let startChapter = 0;
   let startPage = 0;
   if (saved) {
@@ -2323,7 +2578,7 @@ function renderMobiToc() {
 
 async function openTxt(book) {
   const current = state.current;
-  const saved = state.progress[book.path];
+  const saved = readingRecords('progress', book.path)[book.path];
   const res = await window.api.readBook(book.path);
   if (state.current !== current) return;
   current.flow = new window.GaiaFlow({ totalChapters: 1 });
@@ -2520,6 +2775,7 @@ function isReaderTyping(target) {
 }
 
 function onReaderKey(ev) {
+  if (els.bookDropDialog?.open) return;
   if (ev.key === 'F11' && !views.reader.hidden) {
     ev.preventDefault();
     ev.stopPropagation();
@@ -2641,6 +2897,7 @@ function bindReaderInputs(target) {
   if (!target) return;
   bindReaderKeyboard(target);
   bindReaderWheel(target);
+  bindBookDrop(target);
 }
 
 function isMobiInternalHref(href) {
@@ -2940,7 +3197,7 @@ function bookmarkPercentLabel(bm) {
 function renderBookmarksPanel() {
   const c = state.current;
   els.bookmarksPanel.innerHTML = '';
-  const list = c ? state.bookmarks[c.path] || [] : [];
+  const list = c ? readingRecords('bookmarks', c.path)[c.path] || [] : [];
   if (!list.length) {
     els.bookmarksPanel.textContent = '（还没有书签，点击设置中的"添加书签"）';
     return;
@@ -3076,8 +3333,7 @@ async function addBookmark() {
     anchor,
     addedAt: Date.now(),
   };
-  state.bookmarks = addBookmarkToMap(state.bookmarks, c.path, bookmark);
-  await saveBookmarksNow();
+  await editReadingRecords('bookmarks', c.path, (map) => addBookmarkToMap(map, c.path, bookmark));
   renderBookmarksPanel();
   els.readerStatus.textContent = '已添加书签';
   return true;
@@ -3104,8 +3360,7 @@ async function addBookmarkFromSettings() {
 async function removeBookmarkAt(index) {
   const c = state.current;
   if (!c) return;
-  state.bookmarks = removeBookmarkFromMap(state.bookmarks, c.path, index);
-  await saveBookmarksNow();
+  await editReadingRecords('bookmarks', c.path, (map) => removeBookmarkFromMap(map, c.path, index));
   renderBookmarksPanel();
   els.readerStatus.textContent = '书签已删除';
 }
@@ -3113,14 +3368,14 @@ async function removeBookmarkAt(index) {
 async function renameBookmarkAt(index, name) {
   const c = state.current;
   if (!c) return;
-  state.bookmarks = renameBookmarkFromMap(state.bookmarks, c.path, index, name);
-  await saveBookmarksNow();
+  await editReadingRecords('bookmarks', c.path, (map) => renameBookmarkFromMap(map, c.path, index, name));
   renderBookmarksPanel();
   els.readerStatus.textContent = '书签已重命名';
 }
 
 function getBookmarkCount() {
-  return state.current ? (state.bookmarks[state.current.path] || []).length : 0;
+  const c = state.current;
+  return c ? (readingRecords('bookmarks', c.path)[c.path] || []).length : 0;
 }
 
 const ANNOTATION_COLORS = {
@@ -3130,7 +3385,8 @@ const ANNOTATION_COLORS = {
 };
 
 function currentAnnotations() {
-  return state.current ? annotationsForBook(state.annotations, state.current.path) : [];
+  const c = state.current;
+  return c ? annotationsForBook(readingRecords('annotations', c.path), c.path) : [];
 }
 
 function annotationId() {
@@ -3215,7 +3471,7 @@ async function buildBookSearchIndex() {
   if (c.bookSearchBuildPromise) return c.bookSearchBuildPromise;
   c.bookSearchBuildPromise = (async () => {
     try {
-      const cached = await window.api.searchIndexGet(c.path);
+      const cached = temporaryBook(c.path) ? null : await window.api.searchIndexGet(c.path);
       assertCurrentSearchBook(c);
       if (Array.isArray(cached)) {
         c.bookSearchIndex = cached;
@@ -3280,7 +3536,9 @@ async function buildBookSearchIndex() {
       }
       assertCurrentSearchBook(c);
       c.bookSearchIndex = sections;
-      window.api.searchIndexSet(c.path, sections).catch((error) => console.warn('SEARCH_INDEX_CACHE_FAILED', error));
+      if (!temporaryBook(c.path)) {
+        window.api.searchIndexSet(c.path, sections).catch((error) => console.warn('SEARCH_INDEX_CACHE_FAILED', error));
+      }
       return sections;
     } finally {
       if (state.current === c) c.bookSearchBuildPromise = null;
@@ -3884,11 +4142,11 @@ async function persistSelectionAnnotation(context, color, note) {
   const nextNote = String(note || '').trim();
   let savedId = existing ? existing.id : null;
   if (existing) {
-    state.annotations = updateAnnotationInMap(state.annotations, c.path, existing.id, {
+    await editReadingRecords('annotations', c.path, (map) => updateAnnotationInMap(map, c.path, existing.id, {
       color: normalizeColor(color || existing.color),
       note: nextNote,
       updatedAt: Date.now(),
-    });
+    }));
   } else {
     const annotation = {
       id: annotationId(),
@@ -3901,9 +4159,8 @@ async function persistSelectionAnnotation(context, color, note) {
       createdAt: Date.now(),
     };
     savedId = annotation.id;
-    state.annotations = addAnnotationToMap(state.annotations, c.path, annotation);
+    await editReadingRecords('annotations', c.path, (map) => addAnnotationToMap(map, c.path, annotation));
   }
-  await saveAnnotationsNow();
   return savedId;
 }
 
@@ -3998,8 +4255,7 @@ async function removeSelectionAnnotation() {
   const c = state.current;
   const context = state.selectionContext;
   if (!c || !context || !context.existingId) return;
-  state.annotations = removeAnnotationFromMap(state.annotations, c.path, context.existingId);
-  await saveAnnotationsNow();
+  await editReadingRecords('annotations', c.path, (map) => removeAnnotationFromMap(map, c.path, context.existingId));
   hideSelectionToolbar();
   restoreCurrentAnnotations();
   renderAnnotationsPanel();
@@ -4021,6 +4277,7 @@ function annotationChapterLabel(annotation) {
 }
 
 function renderAnnotationsPanel() {
+  const bookPath = state.current?.path;
   const panel = els.annotationsPanel;
   panel.innerHTML = '';
   const head = document.createElement('div');
@@ -4054,8 +4311,7 @@ function renderAnnotationsPanel() {
     note.placeholder = '添加笔记…';
     note.value = annotation.note || '';
     note.addEventListener('change', async () => {
-      state.annotations = updateAnnotationInMap(state.annotations, state.current.path, annotation.id, { note: note.value.trim(), updatedAt: Date.now() });
-      await saveAnnotationsNow();
+      await editReadingRecords('annotations', bookPath, (map) => updateAnnotationInMap(map, bookPath, annotation.id, { note: note.value.trim(), updatedAt: Date.now() }));
     });
     const meta = document.createElement('div');
     meta.className = 'annotation-meta';
@@ -4073,8 +4329,7 @@ function renderAnnotationsPanel() {
       button.className = 'highlight-dot ' + color;
       button.title = '改为' + ({ yellow: '黄色', green: '绿色', pink: '粉色' })[color];
       button.addEventListener('click', async () => {
-        state.annotations = updateAnnotationInMap(state.annotations, state.current.path, annotation.id, { color, updatedAt: Date.now() });
-        await saveAnnotationsNow();
+        await editReadingRecords('annotations', bookPath, (map) => updateAnnotationInMap(map, bookPath, annotation.id, { color, updatedAt: Date.now() }));
         restoreCurrentAnnotations();
         renderAnnotationsPanel();
       });
@@ -4088,8 +4343,7 @@ function renderAnnotationsPanel() {
     del.className = 'btn danger';
     del.textContent = '删除';
     del.addEventListener('click', async () => {
-      state.annotations = removeAnnotationFromMap(state.annotations, state.current.path, annotation.id);
-      await saveAnnotationsNow();
+      await editReadingRecords('annotations', bookPath, (map) => removeAnnotationFromMap(map, bookPath, annotation.id));
       restoreCurrentAnnotations();
       renderAnnotationsPanel();
     });
@@ -4515,6 +4769,7 @@ function noteReadingActivity(at) {
 
 function isReadingStatsActive(now) {
   return !!state.current &&
+    !temporaryBook(state.current.path) &&
     !views.reader.hidden &&
     document.visibilityState !== 'hidden' &&
     document.hasFocus() &&
@@ -4721,15 +4976,16 @@ function rememberSettings() {
   window.api.stateSet('prefs', state.prefs);
   const c = state.current;
   if (!c) return;
-  const prev = (state.progress[c.path] && state.progress[c.path].settings) || {};
+  const progress = readingRecords('progress', c.path);
+  const prev = progress[c.path]?.settings || {};
   if (c.format === 'pdf' || c.zoom != null || prev.zoom != null) {
     const settings = Object.assign({}, prev, {
       zoom: c.zoom || prev.zoom,
       pdfZoomMode: c.pdfZoomMode || prev.pdfZoomMode,
       pdfPairing: c.pdfPairing || prev.pdfPairing,
     });
-    state.progress[c.path] = Object.assign({}, state.progress[c.path], { settings });
-    window.api.stateSet('progress', state.progress);
+    progress[c.path] = Object.assign({}, progress[c.path], { settings });
+    if (!temporaryBook(c.path)) void saveReadingRecords('progress');
   }
 }
 
@@ -5806,6 +6062,12 @@ function observeAiChapter() {
 }
 
 function bindEvents() {
+  bindBookDrop(document);
+  window.addEventListener('blur', hideBookDropHint);
+  els.keepBook.addEventListener('click', keepCurrentBook);
+  els.bookDropDialog.addEventListener('close', () => {
+    if (!els.bookDropDialog.open) els.bookDropList.replaceChildren();
+  });
   $('btn-chinese-script').addEventListener('click', toggleChineseScript);
   $('btn-home-shelf').addEventListener('click', () => showView('library'));
   $('btn-home-add-books').addEventListener('click', () => openBookImportChooser(true));
@@ -6446,7 +6708,7 @@ window.__gaiaDebug = {
     updateMobiProgress(true);
     return true;
   },
-  getBookmarks: () => (state.current ? state.bookmarks[state.current.path] || [] : []),
+  getBookmarks: () => (state.current ? readingRecords('bookmarks', state.current.path)[state.current.path] || [] : []),
   jumpToBookmark: (bm) => jumpToBookmark(bm),
   jumpToAnnotation: (annotation) => jumpToAnnotation(annotation),
   getFirstMobiFootnoteHref: () => {

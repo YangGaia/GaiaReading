@@ -34,6 +34,13 @@
 #reader-view > .reader-topbar .reader-bgm-slot:not(:empty) {
   margin-right: 10px;
 }
+#reader-view > .reader-topbar #btn-keep-book {
+  color: #e4ecfa;
+  background: #303e55;
+  border-color: #586982;
+}
+#reader-view > .reader-topbar:has(#btn-keep-book:not([hidden])) { gap: 10px; padding-inline: 12px; }
+#reader-view.settings-open > .reader-topbar #btn-keep-book { visibility: hidden; pointer-events: none; }
 #reader-view > :is(.reader-topbar, .statusbar) .reader-tool {
   position: relative;
   display: inline-flex;
@@ -177,6 +184,11 @@
   #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) { flex-wrap: wrap; }
   #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) .reader-actions { flex-basis: 100%; justify-content: flex-end; }
   #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) .reader-bgm-slot { margin-right: auto; }
+}
+@media (max-width: 950px) {
+  #reader-view > .reader-topbar:has(#btn-keep-book:not([hidden])) { flex-wrap: wrap; }
+  #reader-view > .reader-topbar:has(#btn-keep-book:not([hidden])) .reader-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+  #reader-view > .reader-topbar:has(#btn-keep-book:not([hidden])) .reader-bgm-slot { margin-right: auto; }
 }
 @media (max-width: 760px) {
   #reader-view > .reader-topbar { flex-wrap: wrap; }

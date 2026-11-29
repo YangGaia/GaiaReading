@@ -1,10 +1,12 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   openFiles: () => ipcRenderer.invoke('dialog:openFiles'),
   openFolder: () => ipcRenderer.invoke('dialog:openFolder'),
+  describeDroppedBooks: (files) => ipcRenderer.invoke('book:describe-drop', files.map((file) => webUtils.getPathForFile(file))),
+  keepTemporaryBook: (book, records) => ipcRenderer.invoke('library:keep-book', { book, records }),
   missingBookFiles: (paths) => ipcRenderer.invoke('library:missing-files', paths),
   relocateBook: (oldPath) => ipcRenderer.invoke('library:relocate-book', oldPath),
   readBook: (filePath) => ipcRenderer.invoke('book:read', filePath),

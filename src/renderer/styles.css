@@ -364,6 +364,21 @@ button { font-family: inherit; }
 .book-import-option small { color: var(--text-soft); font-size: 12px; line-height: 1.55; }
 .book-import-icon { flex: 0 0 auto; font-size: 30px; }
 .book-import-formats { margin-top: 18px; color: var(--text-soft); font-size: 12px; text-align: center; }
+#book-drop-hint { position: fixed; z-index: 280; inset: 10px; display: grid; place-items: center; border: 2px dashed #91a7cb; border-radius: 14px; background: #141c2bd9; pointer-events: none; color: #edf3ff; }
+#book-drop-hint[hidden], #book-drop-status[hidden] { display: none; }
+.book-drop-panel { display: grid; gap: 10px; justify-items: center; padding: 22px 34px; border: 1px solid #485b76; border-radius: 12px; background: #202938; box-shadow: 0 12px 30px #0c121960; }
+.book-drop-panel strong { font-weight: 500; font-size: 22px; }
+.book-drop-panel span { color: #b7c7df; font-size: 12px; letter-spacing: .04em; }
+#book-drop-status { position: fixed; z-index: 281; left: 50%; bottom: 68px; transform: translateX(-50%); width: max-content; max-width: min(540px, calc(100vw - 32px)); padding: 10px 16px; border: 1px solid #556680; border-radius: 8px; background: #202938; color: #edf3ff; overflow-wrap: anywhere; pointer-events: none; font-size: 13px; }
+#book-drop-dialog { box-sizing: border-box; width: min(520px, calc(100% - 36px)); max-height: calc(100vh - 48px); padding: 22px; border: 1px solid #46566c; border-radius: 14px; background: #202831; color: #edf1f7; color-scheme: dark; box-shadow: 0 18px 50px #060a11a0; }
+#book-drop-dialog::backdrop { background: #0a101bb8; }
+#book-drop-dialog .book-import-head p, #book-drop-list small { color: #afbcd0; }
+#book-drop-list { display: grid; gap: 7px; margin: 18px 0; padding: 2px 3px; max-height: min(44vh, 340px); overflow-y: auto; list-style: none; }
+.book-drop-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 42px; padding: 8px 12px; border: 1px solid #46566c; border-radius: 7px; background: #293444; color: #e8eff9; font: inherit; text-align: left; cursor: pointer; }
+.book-drop-choice span { min-width: 0; overflow-wrap: anywhere; }
+.book-drop-choice:hover { background: #35465b; }
+#book-drop-dialog button:focus-visible { outline: 2px solid #a8bee6; outline-offset: 1px; }
+#book-drop-dialog footer { display: flex; justify-content: flex-end; }
 @media (max-width: 620px) {
   .book-import-overlay { padding: 12px; }
   .book-import-dialog { padding: 18px; }

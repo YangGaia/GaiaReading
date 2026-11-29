@@ -1,7 +1,10 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { pathKey } = require('./book-import');
+const { titleFromFilename } = require('./txt-utils');
 
 async function bookFileStat(filePath) {
   try {
@@ -27,4 +30,23 @@ async function inspectBookFile(filePath, { signal } = {}) {
   return { fingerprint: hash.digest('hex'), stat };
 }
 
-module.exports = { bookFileStat, sameBookFileStat, inspectBookFile };
+async function describeDroppedBooks(paths, formatOf) {
+  const seen = new Set();
+  const books = [];
+  let skipped = 0;
+  for (const filePath of paths) {
+    const key = pathKey(filePath);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    const format = key && path.isAbsolute(filePath) && formatOf(filePath);
+    if (!format || !await bookFileStat(filePath)) {
+      skipped++;
+      continue;
+    }
+    const filename = path.basename(filePath);
+    books.push({ path: filePath, format, filename, title: titleFromFilename(filename) || filename });
+  }
+  return { books, skipped };
+}
+
+module.exports = { bookFileStat, sameBookFileStat, inspectBookFile, describeDroppedBooks };

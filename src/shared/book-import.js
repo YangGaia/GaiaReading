@@ -4,7 +4,24 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const READING_RECORD_KEYS = ['progress', 'bookmarks', 'annotations'];
+
   function pathKey(value) { return String(value || '').replace(/\\/g, '/').toLowerCase(); }
+
+  function keepBookWithRecords(data, book, records) {
+    const library = data.library || [];
+    if (library.some((entry) => pathKey(entry.path) === pathKey(book.path))) {
+      throw new Error('这本书已经在书架中。');
+    }
+    const next = { ...data, library: [...library, book] };
+    for (const key of READING_RECORD_KEYS) {
+      if (!Object.hasOwn(records, key)) continue;
+      next[key] = { ...data[key] };
+      if (records[key] === null) delete next[key][book.path];
+      else next[key][book.path] = records[key];
+    }
+    return next;
+  }
 
   function createBookImporter({ getLibrary, metadata, commit, cancelMetadata, onProgress = () => {} }) {
     let active = null;
@@ -59,5 +76,5 @@
     };
   }
 
-  return { createBookImporter, pathKey };
+  return { createBookImporter, pathKey, keepBookWithRecords, READING_RECORD_KEYS };
 });

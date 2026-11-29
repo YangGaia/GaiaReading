@@ -8,7 +8,8 @@ const JSZip = require('jszip');
 const { pathToFileURL } = require('url');
 const { ImportQueue } = require('./shared/import-queue');
 const { scanBookFolder } = require('./shared/book-metadata');
-const { bookFileStat, sameBookFileStat, inspectBookFile } = require('./shared/book-files');
+const { bookFileStat, sameBookFileStat, inspectBookFile, describeDroppedBooks } = require('./shared/book-files');
+const { keepBookWithRecords } = require('./shared/book-import');
 const { assertRelocationTarget, relocateBookRecords } = require('./shared/book-relocation');
 const { decodeTxt } = require('./shared/txt-utils');
 const { JsonStore } = require('./shared/store');
@@ -1603,6 +1604,12 @@ ipcMain.handle('book:read', async (event, filePath) => {
   return { format, data: buf };
 });
 
+ipcMain.handle('book:describe-drop', (_event, paths) => describeDroppedBooks(paths, formatOf));
+ipcMain.handle('library:keep-book', (_event, { book, records }) => {
+  if (!path.isAbsolute(book.path) || formatOf(book.path) !== book.format) throw new Error('无法保存此图书路径。');
+  const saved = keepBookWithRecords(store.load(), book, records);
+  store.save(saved);
+});
 ipcMain.handle('book:metadata', (event, filePath) => importQueue.read(filePath, event.sender.id));
 ipcMain.handle('book:metadata:cancel', (event) => { importQueue.cancel(event.sender.id); return true; });
 

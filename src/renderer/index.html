@@ -321,6 +321,9 @@
         <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4-6 6 6 6M2 10h15"/></svg><span class="reader-label-compact">书架</span>
       </button>
       <span id="reader-title" class="reader-title"></span>
+      <button id="btn-keep-book" class="reader-tool" type="button" title="加入书架并保存阅读记录" hidden>
+        <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9v14H4zM4 14h9M16 7v6m-3-3h6"/></svg><span>加入书架</span>
+      </button>
       <div id="pdf-zoom-controls" class="pdf-zoom-controls" aria-label="PDF 缩放" hidden>
           <button id="btn-pdf-zoom-out" class="reader-tool" type="button" title="缩小 PDF" aria-label="缩小 PDF"><svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
           <button id="btn-pdf-zoom-reset" class="reader-tool" type="button" title="切换 PDF 适配方式" aria-label="切换 PDF 适配方式"><span id="pdf-zoom-value">适合页面</span></button>
@@ -452,6 +455,19 @@
     <button data-selection-action="copy">复制</button>
     <button data-selection-action="delete" class="selection-delete" hidden>删除</button>
   </div>
+
+  <div id="book-drop-hint" aria-hidden="true" hidden>
+    <div class="book-drop-panel"><strong>松开以打开图书</strong><span>EPUB、PDF、TXT、MOBI、AZW3</span></div>
+  </div>
+  <div id="book-drop-status" role="status" hidden></div>
+  <dialog id="book-drop-dialog" aria-labelledby="book-drop-title" aria-describedby="book-drop-description">
+    <form method="dialog" class="book-import-head">
+      <div><h2 id="book-drop-title">打开拖入的图书</h2><p id="book-drop-description">选择一本开始读，也可以全部加入书架。</p></div>
+      <button class="book-import-close" aria-label="关闭图书列表">×</button>
+    </form>
+    <ul id="book-drop-list"></ul>
+    <footer><button id="btn-keep-dropped-books" class="btn primary" type="button">全部加入书架</button></footer>
+  </dialog>
 
   <div id="book-import-overlay" class="book-import-overlay" hidden>
     <section class="book-import-dialog" role="dialog" aria-modal="true" aria-labelledby="book-import-title" aria-describedby="book-import-description">
