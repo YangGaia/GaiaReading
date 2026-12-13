@@ -36,7 +36,6 @@
     formatReadingDuration,
     hasPrimaryPointerButton,
     petOpacityForState,
-    petOverlapsReading,
   } = shared;
 
   const FACE_IMG = 'images/pet/faces/';
@@ -144,15 +143,7 @@
     const dimmed = currentView === 'reader' && saved.readerMode === 'dim';
     ui.root.classList.toggle('reader-dim', dimmed);
     ui.root.style.opacity = String(petOpacityForState(saved.opacity, dimmed, pointerInside || dragging));
-    updateReadingOverlap();
     syncFpsMeter();
-  }
-
-  function updateReadingOverlap() {
-    const restingInReader = currentView === 'reader' && !ui.root.hidden && !pointerInside && !dragging && !ui.hitbox.matches(':focus-visible');
-    ui.root.classList.toggle('reader-overlap', restingInReader && petOverlapsReading(
-      ui.hitbox.getBoundingClientRect(), ui.readerContent.getBoundingClientRect(),
-    ));
   }
 
   function resetFpsSampling(markUnavailable) {
@@ -162,7 +153,6 @@
     if (markUnavailable && ui.fps) {
       fpsValue = null;
       ui.fps.dataset.level = 'idle';
-      ui.consoleFps.dataset.level = 'idle';
       renderFpsLabel();
     }
   }
@@ -173,8 +163,6 @@
     const frequencyText = displayFrequency == null ? '--Hz' : displayFrequency + 'Hz';
     ui.fps.textContent = 'FPS ' + fpsText + ' / ' + frequencyText;
     ui.fps.title = displayFrequency == null ? '系统未报告当前显示器刷新率' : '当前显示器刷新率：' + frequencyText;
-    ui.consoleFps.textContent = ui.fps.textContent;
-    ui.consoleFps.title = ui.fps.title;
   }
 
   async function refreshDisplayFrequency() {
@@ -193,7 +181,6 @@
     fpsValue = fps;
     renderFpsLabel();
     ui.fps.dataset.level = fps >= 50 ? 'good' : fps >= 30 ? 'warn' : 'bad';
-    ui.consoleFps.dataset.level = ui.fps.dataset.level;
   }
 
   function sampleFps(now) {
@@ -219,24 +206,23 @@
 
   function startFpsMeter() {
     if (!ui.fps || fpsRafId) return;
+    ui.fps.hidden = false;
+    ui.root.classList.remove('fps-hidden');
     resetFpsSampling(true);
     fpsRafId = window.requestAnimationFrame(sampleFps);
   }
 
   function stopFpsMeter() {
-    if (!fpsRafId) return;
-    window.cancelAnimationFrame(fpsRafId);
+    if (fpsRafId) window.cancelAnimationFrame(fpsRafId);
     fpsRafId = 0;
     resetFpsSampling(true);
+    if (ui.fps) ui.fps.hidden = true;
+    if (ui.root) ui.root.classList.add('fps-hidden');
   }
 
   function syncFpsMeter() {
     if (!ui.root || !ui.fps) return;
-    const showBadge = saved.showFps && !ui.root.hidden && currentView !== 'reader';
-    ui.fps.hidden = !showBadge;
-    ui.consoleFps.hidden = !saved.showFps;
-    ui.root.classList.toggle('fps-hidden', !saved.showFps);
-    if (showBadge || (saved.showFps && consoleOpen)) startFpsMeter();
+    if (saved.showFps && saved.on && !ui.root.hidden) startFpsMeter();
     else stopFpsMeter();
   }
 
@@ -719,7 +705,7 @@
   }
 
   function onHover() {
-    const wasTranslucent = Number(ui.root.style.opacity) < 1 || ui.root.classList.contains('reader-overlap');
+    const wasTranslucent = Number(ui.root && ui.root.style.opacity) < 1;
     pointerInside = true;
     updateVisibility();
     const now = Date.now();
@@ -779,7 +765,6 @@
   function openConsole(ev) {
     ev.preventDefault();
     consoleOpen = true;
-    syncFpsMeter();
     resetActivity(Date.now());
     ui.console.hidden = false;
     updateConsole();
@@ -790,7 +775,6 @@
     if (!ui.console || ui.console.hidden) return;
     ui.console.hidden = true;
     consoleOpen = false;
-    syncFpsMeter();
   }
 
   function runEmotion(key) {
@@ -901,7 +885,6 @@
     ui.root.style.left = saved.x + 'px';
     ui.root.style.top = saved.y + 'px';
     updateBubbleSide();
-    updateReadingOverlap();
   }
 
   function bind() {
@@ -909,8 +892,6 @@
     let activePointerId = null;
     target.addEventListener('pointerenter', onHover);
     target.addEventListener('pointerleave', onLeave);
-    target.addEventListener('focus', updateReadingOverlap);
-    target.addEventListener('blur', updateReadingOverlap);
     target.addEventListener('click', onClick);
     target.addEventListener('contextmenu', openConsole);
     ui.blinkFace.addEventListener('animationend', (ev) => {
@@ -984,7 +965,6 @@
     window.addEventListener('resize', () => {
       syncPosition();
     });
-    new ResizeObserver(updateReadingOverlap).observe(ui.readerContent);
 
     function onDragMove(ev) {
       if (activePointerId == null || ev.pointerId !== activePointerId) return;
@@ -1184,10 +1164,6 @@
       updateConsole();
     });
     fpsToggle.input.dataset.fpsToggle = 'true';
-    const consoleFps = document.createElement('div');
-    consoleFps.className = 'gaia-pet-fps gaia-pet-console-fps';
-    consoleFps.dataset.level = 'idle';
-    consoleFps.setAttribute('aria-label', '界面帧率');
     const makeSelectRow = (label, options, onChange) => {
       const row = document.createElement('label');
       row.className = 'gaia-pet-console-select-row';
@@ -1216,7 +1192,7 @@
       updateVisibility();
       save();
     });
-    const readerMode = makeSelectRow('阅读页', [['normal', '遮挡时淡化'], ['dim', '半透明'], ['hidden', '自动隐藏']], (value) => {
+    const readerMode = makeSelectRow('阅读页', [['normal', '正常显示'], ['dim', '半透明'], ['hidden', '自动隐藏']], (value) => {
       saved.readerMode = ['normal', 'dim', 'hidden'].includes(value) ? value : 'normal';
       updateVisibility();
       save();
@@ -1240,7 +1216,7 @@
     panel.append(consoleTop, emotionTitle, emotions, actionTitle, actions, autoTitle,
       autoToggle.row, speechToggle.row, sleepToggle.row, sleepRow, careTitle, careToggle.row,
       careStatus, careRow, careTest, lock, displayTitle,
-      fpsToggle.row, consoleFps, scale.row, opacity.row, readerMode.row, historyTitle, history);
+      fpsToggle.row, scale.row, opacity.row, readerMode.row, historyTitle, history);
     panel.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
     document.body.appendChild(panel);
     ui.console = panel;
@@ -1255,7 +1231,6 @@
     ui.readingCareSelect = careSelect;
     ui.readingCareTest = careTest;
     ui.fpsToggle = fpsToggle.input;
-    ui.consoleFps = consoleFps;
     ui.lockButton = lock;
     ui.scaleSelect = scale.select;
     ui.opacitySelect = opacity.select;
@@ -1322,7 +1297,7 @@
     body.append(halfbody, headRig);
     root.append(bubble, body, zzz, fps, hitbox);
     document.body.appendChild(root);
-    ui = { root, hitbox, bubble, body, halfbody, headRig, head, face, blinkFace, zzz, fps, readerContent: document.getElementById('reader-content') };
+    ui = { root, hitbox, bubble, body, halfbody, headRig, head, face, blinkFace, zzz, fps };
     buildConsole();
   }
 

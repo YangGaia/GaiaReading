@@ -262,25 +262,19 @@ module.exports = async ({ win, report, check, capture }) => {
     return title.clientWidth >= 80 && title.scrollWidth === title.clientWidth && settingsLabel.getBoundingClientRect().width > 0 &&
       getComputedStyle(document.getElementById('btn-ai-reader')).backgroundColor === 'rgba(0, 0, 0, 0)';
   }));
-  check('pet fades over reading content and FPS stays off the progress bar', await evaluate(() => {
+  check('normal pet appearance and its FPS badge remain visible over the reader', await evaluate(() => {
     const pet = document.getElementById('gaia-pet');
-    return pet.classList.contains('reader-overlap') && Number(getComputedStyle(pet.querySelector('.gaia-pet-body')).opacity) < .4 && pet.querySelector('.gaia-pet-fps').hidden;
+    const avatar = pet.querySelector('.gaia-pet-body');
+    const badge = pet.querySelector('.gaia-pet-fps');
+    const avatarBounds = avatar.getBoundingClientRect();
+    const readingBounds = document.getElementById('reader-content').getBoundingClientRect();
+    const overlapsReading = Math.min(avatarBounds.right, readingBounds.right) > Math.max(avatarBounds.left, readingBounds.left) &&
+      Math.min(avatarBounds.bottom, readingBounds.bottom) > Math.max(avatarBounds.top, readingBounds.top);
+    return overlapsReading && getComputedStyle(pet).opacity === '1' && getComputedStyle(avatar).opacity === '1' &&
+      !badge.hidden && badge.getClientRects().length > 0 && /^FPS .+ \/ .+Hz$/.test(badge.textContent);
   }));
   await evaluate(() => document.activeElement.blur());
   await capture(win, 'reader-compact-800x600');
-  await moveTo('.gaia-pet-hitbox');
-  await wait(240);
-  check('hover completely reveals the resting avatar', await evaluate(() => getComputedStyle(document.querySelector('.gaia-pet-body')).opacity === '1'));
-  win.webContents.sendInputEvent({ type: 'mouseMove', x: 400, y: 290 });
-  await until(() => document.getElementById('gaia-pet').classList.contains('reader-overlap'));
-  await evaluate(() => GaiaPet.openConsole());
-  check('reader FPS is available in the pet console', await evaluate(() => {
-    const badge = document.querySelector('.gaia-pet-console-fps');
-    return !badge.closest('.gaia-pet-console').hidden && !badge.hidden && /^FPS .+ \/ .+Hz$/.test(badge.textContent);
-  }));
-  await evaluate(() => document.querySelector('.gaia-pet-console-fps').scrollIntoView({ block: 'center' }));
-  await capture(win, 'reader-pet-console-800x600');
-  await evaluate(() => GaiaPet.closeConsole());
   await click('#btn-settings-reader');
   await capture(win, 'reader-settings-open-800x600');
   report.drawerExit = await evaluate(() => {

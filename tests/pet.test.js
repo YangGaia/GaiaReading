@@ -27,7 +27,6 @@ const {
   formatReadingDuration,
   hasPrimaryPointerButton,
   petOpacityForState,
-  petOverlapsReading,
 } = pet;
 
 test('初始大脑为待机状态', () => {
@@ -104,14 +103,6 @@ test('透明桌宠悬停时完全显现，离开后恢复设置值', () => {
   assert.strictEqual(petOpacityForState(1, true, false), 0.55);
   assert.strictEqual(petOpacityForState(1, true, true), 1);
   assert.strictEqual(petOpacityForState(1, false, true), 1);
-});
-
-test('桌宠只有与阅读区实际重叠时才触发额外淡化', () => {
-  const reading = { left: 80, top: 68, right: 760, bottom: 544 };
-  assert.ok(petOverlapsReading({ left: 715, top: 280, right: 865, bottom: 560 }, reading));
-  assert.strictEqual(petOverlapsReading({ left: 760, top: 280, right: 910, bottom: 560 }, reading), false);
-  assert.strictEqual(petOverlapsReading({ left: 300, top: 544, right: 450, bottom: 824 }, reading), false);
-  assert.strictEqual(petOverlapsReading({ left: 300, top: 0, right: 450, bottom: 0 }, reading), false);
 });
 
 test('默认自动时间轴为 15 秒无聊、25 秒困倦、35 秒睡觉', () => {

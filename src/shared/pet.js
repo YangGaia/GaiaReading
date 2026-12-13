@@ -264,11 +264,6 @@
     return revealed && resting < 1 ? 1 : resting;
   }
 
-  function petOverlapsReading(pet, reading) {
-    return Math.min(pet.right, reading.right) > Math.max(pet.left, reading.left) &&
-      Math.min(pet.bottom, reading.bottom) > Math.max(pet.top, reading.top);
-  }
-
   /** 事件驱动迁移：返回 { state, expression, ... }，无迁移返回 null。 */
   function decideState(brain, event, now) {
     const t = now == null ? Date.now() : now;
@@ -374,7 +369,6 @@
     formatReadingDuration,
     hasPrimaryPointerButton,
     petOpacityForState,
-    petOverlapsReading,
     decideState,
     timeoutState,
     lineFor,

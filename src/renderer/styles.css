@@ -739,8 +739,6 @@ button { font-family: inherit; }
   transform-origin: 50% 100%;
   animation: pet-breathe 4s ease-in-out infinite;
 }
-.gaia-pet-body, .gaia-pet-zzz { transition: opacity .18s ease; }
-.gaia-pet.reader-overlap :is(.gaia-pet-body, .gaia-pet-zzz) { opacity: .32; }
 .gaia-pet-body.no-breathe { animation: none; }
 .gaia-pet-body.poke { animation: pet-poke 0.35s ease; }
 .gaia-pet-halfbody { display: block; width: 100%; height: auto; pointer-events: none; }
@@ -794,7 +792,6 @@ button { font-family: inherit; }
 .gaia-pet-fps[data-level="good"] { color: #8df0ae; }
 .gaia-pet-fps[data-level="warn"] { color: #ffd76d; }
 .gaia-pet-fps[data-level="bad"] { color: #ff8585; }
-.gaia-pet-console-fps { position: static; width: max-content; max-width: 100%; margin: 0 0 8px; transform: none; }
 .gaia-pet-bubble {
   position: absolute;
   left: auto;
@@ -1231,7 +1228,6 @@ button { font-family: inherit; }
 .gaia-pet-console-empty { opacity: 0.7; }
 
 @media (prefers-reduced-motion: reduce) {
-  .gaia-pet, .gaia-pet-body, .gaia-pet-zzz { transition: none; }
   .gaia-pet-body,
   .gaia-pet-zzz,
   .gaia-pet-head-rig,
