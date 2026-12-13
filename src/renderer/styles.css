@@ -6,6 +6,7 @@ button { font-family: inherit; }
 /* ===== 固定软件配色 / 阅读界面局部配色 ===== */
 :root {
   --settings-drawer-width: min(350px, 100vw);
+  --reader-music-width: 336px;
   --bg: #f5f6f8;
   --surface: #ffffff;
   --border: #e2e5e9;
@@ -21,6 +22,7 @@ button { font-family: inherit; }
   --shadow: rgba(0,0,0,.12);
   --overlay: rgba(0,0,0,.25);
 }
+@media (max-width: 1040px) { :root { --reader-music-width: 264px; } }
 #reader-view { color: var(--text); color-scheme: light; background: var(--reader-bg); }
 #reader-view.dark {
   color-scheme: dark;
@@ -419,8 +421,7 @@ button { font-family: inherit; }
 /* ===== 设置抽屉 ===== */
 #settings-overlay { position: fixed; inset: 0; z-index: 120; background: var(--overlay); }
 #settings-overlay[hidden] { display: none; }
-#settings-drawer { position: absolute; top: 0; right: 0; width: var(--settings-drawer-width); height: 100%; background: var(--surface); box-shadow: -6px 0 24px var(--shadow); padding: 16px; overflow-y: auto; animation: drawerIn .22s ease; }
-@keyframes drawerIn { from { transform: translateX(60px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+#settings-drawer { position: absolute; top: 0; right: 0; width: var(--settings-drawer-width); height: 100%; background: var(--surface); box-shadow: -6px 0 24px var(--shadow); padding: 16px; overflow-y: auto; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .drawer-title { font-size: 16px; font-weight: 700; }
 #settings-drawer h3 { font-size: 12px; color: var(--text-soft); margin: 18px 0 8px; letter-spacing: 1px; }
@@ -738,6 +739,8 @@ button { font-family: inherit; }
   transform-origin: 50% 100%;
   animation: pet-breathe 4s ease-in-out infinite;
 }
+.gaia-pet-body, .gaia-pet-zzz { transition: opacity .18s ease; }
+.gaia-pet.reader-overlap :is(.gaia-pet-body, .gaia-pet-zzz) { opacity: .32; }
 .gaia-pet-body.no-breathe { animation: none; }
 .gaia-pet-body.poke { animation: pet-poke 0.35s ease; }
 .gaia-pet-halfbody { display: block; width: 100%; height: auto; pointer-events: none; }
@@ -791,6 +794,7 @@ button { font-family: inherit; }
 .gaia-pet-fps[data-level="good"] { color: #8df0ae; }
 .gaia-pet-fps[data-level="warn"] { color: #ffd76d; }
 .gaia-pet-fps[data-level="bad"] { color: #ff8585; }
+.gaia-pet-console-fps { position: static; width: max-content; max-width: 100%; margin: 0 0 8px; transform: none; }
 .gaia-pet-bubble {
   position: absolute;
   left: auto;
@@ -1227,6 +1231,7 @@ button { font-family: inherit; }
 .gaia-pet-console-empty { opacity: 0.7; }
 
 @media (prefers-reduced-motion: reduce) {
+  .gaia-pet, .gaia-pet-body, .gaia-pet-zzz { transition: none; }
   .gaia-pet-body,
   .gaia-pet-zzz,
   .gaia-pet-head-rig,

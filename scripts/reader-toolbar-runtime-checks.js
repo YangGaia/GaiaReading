@@ -31,6 +31,9 @@ module.exports = async ({ win, report, check, capture }) => {
     return point;
   };
   const click = async selector => {
+    if (selector === '#btn-settings-close') {
+      await until(() => getComputedStyle(document.getElementById('settings-drawer')).transform === 'matrix(1, 0, 0, 1, 0, 0)');
+    }
     const point = await moveTo(selector);
     win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
     win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
@@ -66,7 +69,7 @@ module.exports = async ({ win, report, check, capture }) => {
       const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
       for (const bar of bars) {
         const br = bar.getBoundingClientRect();
-        if (bar.scrollWidth > bar.clientWidth + 1) fail('toolbar overflows');
+        if (bar.scrollWidth > bar.clientWidth + 1) fail(`${state.current.format} ${innerWidth}px: ${bar.className} overflows (${bar.scrollWidth} > ${bar.clientWidth})`);
         const tools = [...bar.querySelectorAll('button, input[type="range"]')].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
         for (const el of tools) {
           const r = el.getBoundingClientRect(), s = getComputedStyle(el);
@@ -96,9 +99,10 @@ module.exports = async ({ win, report, check, capture }) => {
       const title = player.querySelector('.bgm-title');
       const cover = player.querySelector('.bgm-cover').getBoundingClientRect();
       const pr = player.getBoundingClientRect();
-      if (pr.width !== 336 || pr.height !== 52 || getComputedStyle(player).transform !== 'none') fail('reader music proportions changed');
+      const compact = innerWidth <= 1040;
+      if (pr.width !== (compact ? 264 : 336) || pr.height !== 52 || getComputedStyle(player).transform !== 'none') fail('reader music proportions changed');
       const original = player.querySelector('.bgm-title-text');
-      if (title.clientWidth < 96 || (original.offsetWidth > title.clientWidth && title.dataset.scrolling !== 'true')) fail('long music title must scroll inside its compact viewport');
+      if (title.clientWidth < (compact ? 52 : 96) || (original.offsetWidth > title.clientWidth && title.dataset.scrolling !== 'true')) fail('long music title must scroll inside its viewport');
       if (state.current.format !== 'pdf' && innerWidth >= 800 && bars[0].getBoundingClientRect().height > 72) fail('ordinary reader toolbar must stay in one row');
       if (cover.width !== 32 || cover.height !== 32) fail('music cover is hidden or distorted');
       for (const b of player.querySelectorAll('button')) {
@@ -247,6 +251,85 @@ module.exports = async ({ win, report, check, capture }) => {
       }, theme));
       if (width === 1100 || (theme === 'light' && width === 800)) await capture(win, `reader-${theme}-${width}x${height}`);
     }
+  }
+  win.setContentSize(800, 600);
+  await evaluate(() => __gaiaDebug.setTheme('light'));
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 400, y: 290 });
+  await wait(400);
+  check('compact music keeps an ordinary book title and the settings label readable', await evaluate(() => {
+    const title = document.getElementById('reader-title');
+    const settingsLabel = document.querySelector('#btn-settings-reader span');
+    return title.clientWidth >= 80 && title.scrollWidth === title.clientWidth && settingsLabel.getBoundingClientRect().width > 0 &&
+      getComputedStyle(document.getElementById('btn-ai-reader')).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }));
+  check('pet fades over reading content and FPS stays off the progress bar', await evaluate(() => {
+    const pet = document.getElementById('gaia-pet');
+    return pet.classList.contains('reader-overlap') && Number(getComputedStyle(pet.querySelector('.gaia-pet-body')).opacity) < .4 && pet.querySelector('.gaia-pet-fps').hidden;
+  }));
+  await evaluate(() => document.activeElement.blur());
+  await capture(win, 'reader-compact-800x600');
+  await moveTo('.gaia-pet-hitbox');
+  await wait(240);
+  check('hover completely reveals the resting avatar', await evaluate(() => getComputedStyle(document.querySelector('.gaia-pet-body')).opacity === '1'));
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 400, y: 290 });
+  await until(() => document.getElementById('gaia-pet').classList.contains('reader-overlap'));
+  await evaluate(() => GaiaPet.openConsole());
+  check('reader FPS is available in the pet console', await evaluate(() => {
+    const badge = document.querySelector('.gaia-pet-console-fps');
+    return !badge.closest('.gaia-pet-console').hidden && !badge.hidden && /^FPS .+ \/ .+Hz$/.test(badge.textContent);
+  }));
+  await evaluate(() => document.querySelector('.gaia-pet-console-fps').scrollIntoView({ block: 'center' }));
+  await capture(win, 'reader-pet-console-800x600');
+  await evaluate(() => GaiaPet.closeConsole());
+  await click('#btn-settings-reader');
+  await capture(win, 'reader-settings-open-800x600');
+  report.drawerExit = await evaluate(() => {
+    const overlay = document.getElementById('settings-overlay');
+    const drawer = document.getElementById('settings-drawer');
+    const content = document.getElementById('reader-content');
+    const paper = content.getBoundingClientRect().toJSON();
+    const start = drawer.getBoundingClientRect();
+    __gaiaDebug.closeSettings();
+    getComputedStyle(overlay).backgroundColor;
+    const slide = drawer.getAnimations().find(animation => animation.transitionProperty === 'transform');
+    const shade = overlay.getAnimations().find(animation => animation.transitionProperty === 'background-color');
+    const visibility = overlay.getAnimations().find(animation => animation.transitionProperty === 'display');
+    const transitions = { slide: !!slide, shade: !!shade, visibility: !!visibility };
+    if (!slide || !shade || !visibility) return transitions;
+    for (const animation of [slide, shade, visibility]) {
+      animation.pause();
+      animation.currentTime = 65;
+    }
+    const moving = drawer.getBoundingClientRect();
+    return { ...transitions, inert: overlay.inert, hidden: overlay.hidden,
+      focusRestored: document.activeElement.id === 'btn-settings-reader',
+      pointerReleased: getComputedStyle(overlay).pointerEvents === 'none',
+      drawerMoves: moving.left > start.left && moving.left < innerWidth,
+      shadeVisible: getComputedStyle(overlay).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      paperStable: JSON.stringify(paper) === JSON.stringify(content.getBoundingClientRect().toJSON()) };
+  });
+  check('the outgoing drawer and backdrop remain visible while settings are already closed and inert: ' + JSON.stringify(report.drawerExit), Object.values(report.drawerExit).every(Boolean));
+  await capture(win, 'reader-settings-closing-800x600');
+  await evaluate(() => __gaiaDebug.openSettings());
+  await until(() => __gaiaDebug.isSettingsOpen() && getComputedStyle(document.getElementById('settings-drawer')).transform === 'matrix(1, 0, 0, 1, 0, 0)');
+  check('settings can reopen during the exit and recover focus', await evaluate(() => !document.getElementById('settings-overlay').inert && document.activeElement.id === 'btn-settings-close'));
+  await click('#btn-settings-close');
+  await until(() => getComputedStyle(document.getElementById('settings-overlay')).display === 'none');
+  win.webContents.debugger.attach('1.3');
+  try {
+    await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    check('reduced motion opens and closes settings without transitions', await evaluate(() => {
+      const overlay = document.getElementById('settings-overlay');
+      const launcher = document.getElementById('btn-settings-reader');
+      launcher.focus();
+      launcher.click();
+      const opened = !overlay.hidden && overlay.getAnimations({ subtree: true }).length === 0;
+      __gaiaDebug.closeSettings();
+      return opened && getComputedStyle(overlay).display === 'none' && document.activeElement === launcher;
+    }));
+  } finally {
+    await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+    win.webContents.debugger.detach();
   }
   win.setContentSize(1100, 760);
   await evaluate(() => __gaiaDebug.setTheme('light'));
@@ -497,9 +580,11 @@ module.exports = async ({ win, report, check, capture }) => {
             Math.abs(page.left - host.left - Math.max(0, (host.width - page.width) / 2)) <= 1 &&
             Math.abs(page.top - host.top - Math.max(0, (host.height - page.height) / 2)) <= 1;
         }));
-        await evaluate(() => document.activeElement.blur());
         const [width, height] = win.getContentSize();
         win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.floor(width / 2), y: Math.floor(height / 2) });
+        // Native edge input is checked above. Settle the chrome before recording
+        // the EPUB page, even if Electron routes the move straight to its iframe.
+        await evaluate(() => { document.activeElement.blur(); scheduleReaderFullscreenBarHide('top'); });
         await until(() => Number(getComputedStyle(document.querySelector('#reader-view > .reader-topbar')).opacity) === 0);
         await capture(win, `reader-epub-${mode}-fullscreen`);
 

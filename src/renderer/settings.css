@@ -11,7 +11,11 @@
   --accent-soft: #303e54;
   --danger: #ffafa9;
   --shadow: rgba(0, 0, 0, .3);
+  --drawer-duration: 190ms;
+  --drawer-ease: cubic-bezier(.22, .72, .25, 1);
   background: rgba(5, 8, 13, .42);
+  overflow: clip;
+  transition: background-color var(--drawer-duration) ease, display var(--drawer-duration) allow-discrete;
   color: var(--text);
   color-scheme: dark;
   font-family: "Gaia Home Noto", "Noto Sans SC", sans-serif;
@@ -19,6 +23,7 @@
   font-size: 14px;
   line-height: 1.5;
 }
+#settings-overlay[hidden] { background-color: transparent; pointer-events: none; }
 #settings-drawer {
   display: flex;
   flex-direction: column;
@@ -27,6 +32,13 @@
   background: var(--bg);
   border-left: 1px solid var(--border-strong);
   box-shadow: -16px 0 48px var(--shadow), inset 1px 0 rgba(255, 255, 255, .025);
+  transform: translateX(0);
+  transition: transform var(--drawer-duration) var(--drawer-ease);
+}
+#settings-overlay[hidden] #settings-drawer { transform: translateX(100%); }
+@starting-style {
+  #settings-overlay:not([hidden]) { background-color: transparent; }
+  #settings-overlay:not([hidden]) #settings-drawer { transform: translateX(100%); }
 }
 #settings-drawer .drawer-head {
   flex: 0 0 auto;
@@ -110,6 +122,6 @@
 #settings-drawer .drawer-ai-state .btn { min-height: 40px; }
 #settings-drawer .drawer-about { display: flex; flex: 0 0 auto; justify-content: space-between; gap: 12px; margin: 0; padding: 17px 24px; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 11px; letter-spacing: .03em; }
 @media (prefers-reduced-motion: reduce) {
-  #settings-drawer { animation: none; }
+  #settings-overlay, #settings-drawer { transition: none; }
   #settings-drawer *, #settings-drawer *::after { transition: none !important; }
 }

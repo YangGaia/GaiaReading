@@ -78,7 +78,7 @@ module.exports = async ({ win, report, check, capture, click }) => {
   report.checks.push(await evaluate(() => __checkReaderChrome()));
   check('narrow reader remains a single row without restarting the title', await evaluate(() => __titleAnimation() === __savedTitleAnimation));
   await click('#btn-settings-reader');
-  check('moving beside settings retains the loop and readable viewport', await evaluate(() => __titleAnimation() === __savedTitleAnimation && document.querySelector('.bgm-title').clientWidth >= 96));
+  check('moving beside settings retains the loop and narrow title viewport', await evaluate(() => __titleAnimation() === __savedTitleAnimation && document.querySelector('.bgm-title').clientWidth >= 52));
   await click('#btn-settings-close');
   await evaluate(() => __gaiaDebug.showView('home'));
   await until(() => !__titleAnimation());
@@ -95,19 +95,25 @@ module.exports = async ({ win, report, check, capture, click }) => {
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
     await until(() => !!__titleAnimation());
   } finally { win.webContents.debugger.detach(); }
-  // The smoke harness disables throttling to capture animations. Electron
-  // intentionally keeps document.hidden false in that mode; restore normal
-  // window visibility semantics for this lifecycle check.
-  win.webContents.setBackgroundThrottling(true);
-  win.hide();
-  await until(() => document.hidden && __titleAnimation().playState === 'paused');
-  const hiddenTime = (await info()).currentTime;
-  await wait(200);
-  check('hidden application pauses background animation', (await info()).currentTime === hiddenTime);
-  win.showInactive();
+  // The inactive smoke window can report visible even when minimized. Drive
+  // the same visibility event while keeping the actual compositor clock live.
+  await evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  try {
+    await until(() => __titleAnimation()?.playState === 'paused' && !__titleAnimation().pending);
+    const hiddenTime = (await info()).currentTime;
+    await wait(200);
+    check('document hidden event pauses the background animation', (await info()).currentTime === hiddenTime);
+  } finally {
+    await evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  }
   moveAway();
   await until(() => !document.hidden && __titleAnimation().playState === 'running');
-  win.webContents.setBackgroundThrottling(false);
   win.setContentSize(1100, 760);
   await wait(300);
 

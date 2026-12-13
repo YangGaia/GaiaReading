@@ -270,8 +270,9 @@
 
   /** 设置抽屉打开时把胶囊移到抽屉左侧，关闭后恢复到当前视图原位。 */
   function setSettingsOpen(open) {
-    cancelSettingsAnimation();
+    if (settingsOpen === !!open) return;
     const fromRect = ui.root ? ui.root.getBoundingClientRect() : null;
+    cancelSettingsAnimation();
     settingsOpen = !!open;
     if (!ui.root) return;
     ui.root.dataset.settingsOpen = settingsOpen ? '1' : '0';

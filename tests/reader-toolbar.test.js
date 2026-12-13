@@ -31,6 +31,7 @@ test('阅读栏紧凑布局中的图标按钮保留可访问名称与原有操�
   }
   const topbar = html.slice(html.indexOf('<header class="topbar reader-topbar">'), html.indexOf('<div id="reader-body">'));
   for (const icon of topbar.matchAll(/<svg[^>]*>/g)) assert.match(icon[0], /aria-hidden="true"/);
+  assert.match(topbar, /id="btn-settings-reader"[^>]*aria-controls="settings-drawer"[^>]*aria-expanded="false"/);
 });
 
 test('阅读全屏提供 F11/Esc 控制、工具栏自动收放和锚点重排', () => {

@@ -1181,6 +1181,8 @@ function openSettings(section) {
   if (window.GaiaBgm && window.GaiaBgm.setSettingsOpen) window.GaiaBgm.setSettingsOpen(true);
   views.reader.classList.toggle('settings-open', !views.reader.hidden);
   if (!isSettingsOpen()) settingsReturnFocus = document.activeElement;
+  $('btn-settings-reader').setAttribute('aria-expanded', String(inReader));
+  els.settingsOverlay.inert = false;
   els.settingsOverlay.hidden = false;
   $('btn-settings-close').focus({ preventScroll: true });
   updateTocEdgeAvailability();
@@ -1189,14 +1191,16 @@ function openSettings(section) {
 }
 
 function closeSettings() {
-  const wasOpen = isSettingsOpen();
+  if (!isSettingsOpen()) return;
   els.settingsOverlay.hidden = true;
   views.reader.classList.remove('settings-open');
+  $('btn-settings-reader').setAttribute('aria-expanded', 'false');
   if (window.GaiaBgm && window.GaiaBgm.setSettingsOpen) window.GaiaBgm.setSettingsOpen(false);
   updateTocEdgeAvailability();
-  if (wasOpen && settingsReturnFocus && settingsReturnFocus.isConnected) {
+  if (settingsReturnFocus && settingsReturnFocus.isConnected) {
     settingsReturnFocus.focus({ preventScroll: true });
   }
+  els.settingsOverlay.inert = true;
   settingsReturnFocus = null;
 }
 

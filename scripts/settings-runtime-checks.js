@@ -19,6 +19,11 @@ module.exports = async ({ win, report, check, capture, book }) => {
     throw new Error(`UI state did not settle: ${fn}`);
   };
   const click = async (selector) => {
+    await until((selector) => {
+      const el = document.querySelector(selector);
+      const drawer = el.closest('#settings-drawer');
+      return !drawer || getComputedStyle(drawer).transform === 'matrix(1, 0, 0, 1, 0, 0)';
+    }, selector);
     const point = await evaluate(async (selector) => {
       const el = document.querySelector(selector);
       el.scrollIntoView({ block: 'nearest' });

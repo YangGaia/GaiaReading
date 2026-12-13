@@ -346,8 +346,8 @@
         <button id="btn-book-search" class="btn reader-search-trigger reader-tool" type="button" title="全文搜索当前书籍（Ctrl+F）" aria-label="全文搜索当前书籍" aria-controls="book-search-panel" aria-expanded="false">
           <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span class="reader-label-compact">全文搜索</span>
         </button>
-        <button id="btn-settings-reader" class="btn reader-tool" type="button" title="阅读设置" aria-label="阅读设置" aria-controls="settings-drawer">
-          <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h3m4 0h7M3 15h7m4 0h3"/><circle cx="8" cy="5" r="2"/><circle cx="12" cy="15" r="2"/></svg><span class="reader-label-compact">设置</span>
+        <button id="btn-settings-reader" class="btn reader-tool" type="button" title="阅读设置" aria-label="阅读设置" aria-controls="settings-drawer" aria-expanded="false">
+          <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h3m4 0h7M3 15h7m4 0h3"/><circle cx="8" cy="5" r="2"/><circle cx="12" cy="15" r="2"/></svg><span>设置</span>
         </button>
         <button id="btn-reader-fullscreen" class="btn reader-tool" type="button" title="进入全屏阅读（F11）" aria-label="进入全屏阅读" aria-pressed="false">
           <svg class="reader-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>
@@ -513,7 +513,7 @@
     </section>
   </div>
 
-  <div id="settings-overlay" hidden>
+  <div id="settings-overlay" hidden inert>
     <section id="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <header class="drawer-head">
         <h2 id="settings-title" class="drawer-title">设置</h2>

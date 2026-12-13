@@ -15,16 +15,17 @@ module.exports = async ({ win, report, check, capture }) => {
     const rect = player.getBoundingClientRect();
     const style = getComputedStyle(player);
     const scale = player.dataset.view === 'reader' ? 1 : Math.min(innerWidth / 1100, innerHeight / 760);
+    const compactReader = player.dataset.view === 'reader' && innerWidth <= 1040;
     const fail = (ok, message) => { if (!ok) throw new Error(`${player.dataset.view} ${innerWidth}×${innerHeight}: ${message}`); };
     fail(style.transform === 'none' && style.filter === 'none' && style.backdropFilter === 'none', 'music must paint at native resolution');
     fail(player.scrollWidth <= player.clientWidth + 1 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight, 'capsule must fit on screen');
-    fail(Math.abs(rect.width - 336 * scale) < .1, 'capsule width must follow its view scale');
+    fail(Math.abs(rect.width - (compactReader ? 264 : 336) * scale) < .1, 'capsule width must follow its view layout');
     fail(Math.abs(rect.height - 52 * scale) < 1.1, 'capsule height must follow its view scale');
     if (player.dataset.view === 'reader') {
       const title = player.querySelector('.bgm-title');
       const cover = player.querySelector('.bgm-cover').getBoundingClientRect();
       const original = player.querySelector('.bgm-title-text');
-      fail(title.clientWidth >= 96 && (original.offsetWidth <= title.clientWidth || title.dataset.scrolling === 'true'), 'reader title must fit or scroll in its compact viewport');
+      fail(title.clientWidth >= (compactReader ? 52 : 96) && (original.offsetWidth <= title.clientWidth || title.dataset.scrolling === 'true'), 'reader title must fit or scroll in its viewport');
       fail(cover.width === 32 && cover.height === 32, 'reader cover must remain a visible square');
     }
     const text = getComputedStyle(player.querySelector('.bgm-title'));
@@ -42,7 +43,7 @@ module.exports = async ({ win, report, check, capture }) => {
     }
     return { width: rect.width, height: rect.height, title: text.fontSize, icon: icon.width, radius: style.borderRadius, padding: style.padding, gap: style.gap, scale };
   });
-  let readerReference;
+  const readerLayouts = new Map();
   for (const [width, height] of [[800, 600], [1100, 760], [1600, 1000], [1440, 600], [800, 1000], [1920, 1080], [2560, 1080]]) {
     win.setContentSize(width, height);
     await settle();
@@ -53,8 +54,8 @@ module.exports = async ({ win, report, check, capture }) => {
       const metrics = await snapshot();
       if (view === 'home') home = metrics;
       else if (view === 'reader') {
-        readerReference ||= metrics;
-        assert.deepEqual(metrics, readerReference, 'Reader capsule size stays fixed across window sizes');
+        if (!readerLayouts.has(metrics.width)) readerLayouts.set(metrics.width, metrics);
+        assert.deepEqual(metrics, readerLayouts.get(metrics.width), 'Reader geometry stays fixed within each layout');
       } else assert.deepEqual(metrics, home, `${view} uses the same geometry as home at ${width}×${height}`);
       report.checks.push({ name: 'music follows home scale except in reader', view, viewport: [width, height], ...metrics });
       if (width === 800 && height === 600 || width === 1600) await capture(win, `music-responsive-${view}-${width}x${height}`);

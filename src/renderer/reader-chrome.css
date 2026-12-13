@@ -22,7 +22,7 @@
   padding: 8px 20px;
 }
 #reader-view > .reader-topbar .reader-title {
-  min-width: 48px;
+  min-width: 72px;
   font-size: 13px;
   font-weight: 500;
   letter-spacing: .025em;
@@ -31,9 +31,10 @@
   flex: 0 0 auto;
   gap: 6px;
 }
-#reader-view > .reader-topbar .reader-bgm-slot:not(:empty) {
+#reader-view > .reader-topbar .reader-bgm-slot {
   margin-right: 10px;
 }
+#reader-view.settings-open > .reader-topbar .reader-bgm-slot { width: var(--reader-music-width); min-height: 52px; }
 #reader-view > .reader-topbar #btn-keep-book {
   color: #e4ecfa;
   background: #303e55;
@@ -68,6 +69,11 @@
 #reader-view > :is(.reader-topbar, .statusbar) .reader-tool::after {
   content: none;
   animation: none;
+}
+#reader-view > .reader-topbar .reader-actions .reader-tool {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 #reader-view > :is(.reader-topbar, .statusbar) .reader-tool:hover:not(:disabled) {
   color: #fff;
@@ -128,6 +134,8 @@
 #reader-view > .reader-topbar .alice-action-prefix { color: var(--chrome-secondary); }
 #reader-view > .reader-topbar .alice-action-mark { color: #c5badb; animation: none; }
 #reader-view > .reader-topbar .alice-reader-comment .alice-action-mark { color: #d4b6c4; }
+#reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) { flex-wrap: wrap; }
+#reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) .reader-actions { margin-left: auto; }
 #reader-view > .reader-topbar .pdf-zoom-controls {
   flex: 0 0 auto;
   height: 36px;
@@ -177,11 +185,11 @@
   #reader-view > .reader-topbar { gap: 10px; padding-inline: 12px; }
   #reader-view > .reader-topbar .reader-label-compact { display: none; }
   #reader-view > .reader-topbar .reader-tool:has(.reader-label-compact) { width: 36px; padding: 0; }
-  #reader-view > .reader-topbar .reader-bgm-slot:not(:empty) { margin-right: 4px; }
+  #reader-view > .reader-topbar .reader-bgm-slot { margin-right: 4px; }
   #reader-view > .reader-topbar .alice-reader-actions { margin-right: 2px; padding-right: 8px; }
+  #reader-view > .reader-topbar #btn-settings-reader { padding-inline: 8px; }
 }
 @media (max-width: 960px) {
-  #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) { flex-wrap: wrap; }
   #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) .reader-actions { flex-basis: 100%; justify-content: flex-end; }
   #reader-view > .reader-topbar:has(#pdf-zoom-controls:not([hidden])) .reader-bgm-slot { margin-right: auto; }
 }
