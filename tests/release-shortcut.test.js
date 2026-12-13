@@ -84,11 +84,13 @@ test('当前发布版本在元数据、文档和便携版文件中一致', async
   const notes = fs.readFileSync(path.join(project, notesFile), 'utf8');
   const readme = fs.readFileSync(path.join(project, 'README.md'), 'utf8');
   const changelog = fs.readFileSync(path.join(project, 'CHANGELOG.md'), 'utf8');
+  const renderer = fs.readFileSync(path.join(project, 'src/renderer/index.html'), 'utf8');
   assert.equal(version, lock.version);
   assert.equal(version, lock.packages[''].version);
   assert.ok(notes.startsWith(`# Gaia Reading ${version}`));
   assert.ok(readme.includes(`**${version}**`) && readme.includes(`/releases/tag/v${version}`) && readme.includes(`(${notesFile})`));
   assert.ok(changelog.startsWith(`## ${version}`) && changelog.includes(`(${notesFile})`));
+  assert.ok(renderer.includes(`<span>Gaia Reading</span><span>${version}</span>`));
   assert.ok(notes.includes(`Gaia.Reading.${version}.exe`));
   await checkReleaseArtifact(notes, version);
 });
@@ -101,6 +103,13 @@ test('1.1.10 发布说明列出书架搜索、书籍重新定位和 TXT 续读�
 test('1.1.11 发布说明覆盖拖入即读、临时记录和批量加入书架', () => {
   const notes = fs.readFileSync(path.join(project, 'RELEASE_NOTES_1.1.11.md'), 'utf8');
   for (const value of ['拖进来就读', '临时阅读', '加入书架', '书签、划线和笔记', '全部加入书架']) {
+    assert.ok(notes.includes(value), value);
+  }
+});
+
+test('1.1.12 发布说明覆盖实际交付的阅读工具栏与设置动效', () => {
+  const notes = fs.readFileSync(path.join(project, 'RELEASE_NOTES_1.1.12.md'), 'utf8');
+  for (const value of ['窄窗口', 'PDF 工具栏', '设置抽屉', '键盘焦点', '减少动态效果']) {
     assert.ok(notes.includes(value), value);
   }
 });
