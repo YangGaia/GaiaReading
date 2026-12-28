@@ -1,1 +1,5 @@
+# 源码统一按 LF 检出，避免 core.autocrlf 在不同机器上产出混合行尾并混进打包文件。
+* text=auto eol=lf
+# cmd.exe 的批处理只有 CRLF 才稳定。
+*.bat text eol=crlf
 *.pdf -text
