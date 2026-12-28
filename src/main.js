@@ -37,6 +37,10 @@ const SHOT_DIR = SHOT_DIR_INDEX >= 0 ? process.argv[SHOT_DIR_INDEX + 1] : null;
 
 if (IS_SMOKE) {
   app.setPath('userData', path.join(app.getPath('temp'), 'gaia-reading-smoke-' + process.pid));
+  // 冒烟断言依赖 rAF 与计时器持续运行。默认情况下窗口被其他窗口完全遮挡时 Chromium 会把页面标记为 hidden
+  // 并暂停渲染，结果就会取决于当时屏幕上开着什么。关掉“遮挡检测”后页面始终按可见处理，
+  // 测试窗口不必置顶、也不抢前台，不影响正在使用这台电脑的人。此开关只在 app ready 前设置一次。
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 }
 
 if (SHOT_DIR) {
@@ -363,12 +367,10 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   if (IS_SMOKE) {
-    // 冒烟断言依赖 rAF 与计时器持续运行。窗口被其他窗口完全遮挡时 Chromium 会把页面标记为 hidden 并暂停渲染，
-    // 结果就会取决于当时屏幕上开着什么。仅冒烟模式置顶，正式使用不受影响。
-    mainWindow.once('ready-to-show', () => {
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
-      mainWindow.moveTop();
-    });
+    // 冒烟窗口不发声：BGM、翻页音效等照常“播放”（状态与事件不变），只是静音输出。
+    mainWindow.webContents.setAudioMuted(true);
+    // 不因窗口处于后台而节流计时器。
+    mainWindow.webContents.setBackgroundThrottling(false);
   }
   const importOwner = mainWindow.webContents.id;
   mainWindow.webContents.on('render-process-gone', (_event, details) => {

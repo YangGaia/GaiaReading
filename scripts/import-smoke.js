@@ -2,6 +2,8 @@
 
 // Driven by import-smoke.ps1: real mouse events, visible window, native Windows dialogs.
 const { app, BrowserWindow } = require('electron');
+// 关闭“遮挡即暂停渲染”的检测，让断言不随屏幕上开着什么而漂移；窗口本身不置顶。
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -174,6 +176,8 @@ async function run() {
 
 app.once('browser-window-created', (_event, win) => {
   window = win;
+  win.webContents.setAudioMuted(true);
+  win.webContents.setBackgroundThrottling(false);
   win.on('unresponsive', () => report.errors.push('unresponsive'));
   win.webContents.on('render-process-gone', (_event, details) => report.errors.push(details.reason));
   win.webContents.once('did-finish-load', () => run().then(() => finish(), finish));

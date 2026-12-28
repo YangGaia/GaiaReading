@@ -4,6 +4,9 @@
 // No saved credentials or cloud models are used; this tests boundaries, not LLM quality.
 const { app, BrowserWindow } = require('electron');
 const { consoleMessageFromEvent } = require('../src/shared/console-message');
+// 测试窗口被其他窗口完全遮挡时，Chromium 默认把页面标记为 hidden 并暂停渲染，断言会随屏幕上开着什么而漂移。
+// 关掉遮挡检测后页面始终按可见处理，测试窗口不必置顶，也不抢前台。
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
