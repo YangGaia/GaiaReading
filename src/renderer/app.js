@@ -1283,6 +1283,49 @@ function displayedEpubCfi(current, cfi) {
   return contents ? translateContentCfi(contents, cfi, false) : cfi;
 }
 
+/** CFI 能否在目标文档里定位。epub.js 在内部队列里解析 CFI，路径对不上文档时会抛出未捕获异常并卡住后续所有翻页。 */
+function epubCfiResolves(current, cfi) {
+  if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(') || !current || !current.epub || !current.epub.spine) return true;
+  let parsed;
+  try { parsed = new window.ePub.CFI(cfi); } catch (error) { return false; }
+  const contents = epubCfiContents(current, cfi);
+  const section = current.epub.spine.get(cfi);
+  const doc = (contents && contents.document) || (section && section.document);
+  if (!doc) return true; // 章节尚未加载，无法预先校验，交给后续流程
+  try { new window.ePub.CFI(cfi).toRange(doc); return true; } catch (error) { return false; }
+}
+
+/** 显示到 CFI；CFI 定位不了时退回到所在章节的开头，而不是让 epub.js 的队列卡死。 */
+async function displayEpubCfi(current, cfi) {
+  if (!current || !current.rendition) return undefined;
+  if (epubCfiResolves(current, cfi)) return current.rendition.display(cfi);
+  const section = current.epub && current.epub.spine && current.epub.spine.get(cfi);
+  return current.rendition.display(section ? section.href : undefined);
+}
+
+/**
+ * 把已经显示的章节滚动到 CFI 处。直接在当前 DOM 上定位，不经 epub.js 的队列：
+ * 队列任务真正执行前 DOM 可能已被重排（划线恢复、字体变化），届时再解析 CFI 会抛出未捕获异常并卡死后续翻页。
+ */
+async function moveEpubToCfi(current, cfi, content) {
+  const rendition = current && current.rendition;
+  const manager = rendition && rendition.manager;
+  const view = manager && manager.views && content && content.section && typeof manager.views.find === 'function'
+    ? manager.views.find(content.section)
+    : null;
+  if (view && typeof view.locationOf === 'function' && typeof manager.moveTo === 'function') {
+    try {
+      const location = view.locationOf(cfi);
+      manager.moveTo(location, view.width());
+      return true;
+    } catch (error) {
+      // 当前 DOM 已对不上 CFI，退回到队列方式并校验。
+    }
+  }
+  await displayEpubCfi(current, cfi);
+  return false;
+}
+
 async function convertedEpubTarget(current, target) {
   if (typeof target !== 'string' || !target.startsWith('epubcfi(')) return target;
   const section = current.epub.spine.get(target);
@@ -1308,7 +1351,7 @@ async function convertedEpubTarget(current, target) {
 async function displayEpubPosition(current, target) {
   const converted = await convertedEpubTarget(current, target);
   if (state.current !== current) return;
-  return current.rendition.display(converted);
+  return displayEpubCfi(current, converted);
 }
 
 async function toggleChineseScript() {
@@ -1592,7 +1635,7 @@ async function openEpub(book) {
         a.dataset.epubTarget = String(target);
         try {
           handleTocItemActivation();
-          await rendition.display(target);
+          await displayEpubCfi(current, target);
         } catch (error) {
           console.error('EPUB_TOC_DISPLAY_FAILED', item.href, target, error);
           els.readerStatus.textContent = '目录跳转失败：' + ((item.label || '').trim() || item.href);
@@ -1810,7 +1853,7 @@ async function applyEpubSpreadGap(c, gap) {
   } catch (error) {}
   c.rendition.manager.settings.gap = gap;
   if (typeof c.rendition.manager.updateLayout === 'function') c.rendition.manager.updateLayout();
-  if (cfi) await c.rendition.display(cfi);
+  if (cfi) await displayEpubCfi(c, cfi);
 }
 
 async function cycleSpreadGap() {
@@ -2341,7 +2384,7 @@ async function refreshReaderLayout(anchor, options) {
     applyEpubTypography();
     if (target) {
       if (resizeSettled) await resizeSettled;
-      else await c.rendition.display(target);
+      else await displayEpubCfi(c, target);
     }
     return true;
   }
@@ -3827,7 +3870,7 @@ async function activateBookSearchResult(index) {
       if (content && root && match && typeof content.cfiFromRange === 'function') {
         const range = rangeFromTextOffsets(root, match.start, match.end);
         const cfi = range && content.cfiFromRange(range);
-        if (cfi) await c.rendition.display(cfi);
+        if (cfi) await moveEpubToCfi(c, cfi, content);
       }
       window.setTimeout(restoreBookSearchHighlight, 30);
     } else if (c.format === 'pdf') {

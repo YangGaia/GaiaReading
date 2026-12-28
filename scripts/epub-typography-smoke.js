@@ -24,12 +24,19 @@ BrowserWindow.prototype.show = function () { this.showInactive(); };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { checks: [], measurements: [], screenshots: [], errors: [], sandbox, output };
 let finished = false;
+let smokeWindow = null;
 const deadline = setTimeout(() => finish(new Error('EPUB typography validation timed out')), 120000);
-function finish(error) {
+async function finish(error) {
   if (finished) return;
   finished = true;
   clearTimeout(deadline);
   report.passed = !error;
+  // 渲染层未捕获异常的堆栈只存在于页面里，报告前取回来，便于定位到具体调用。
+  if (smokeWindow && !smokeWindow.isDestroyed()) {
+    try {
+      report.uncaught = await smokeWindow.webContents.executeJavaScript('window.__smokeUncaught || []');
+    } catch (collectError) { report.uncaught = ['collect failed: ' + collectError.message]; }
+  }
   if (error) report.error = error.stack || String(error);
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ passed: report.passed, checks: report.checks.length, output, error: report.error }, null, 2));
@@ -39,12 +46,18 @@ function check(name, value) { assert.ok(value, name); report.checks.push(name); 
 function near(actual, expected, label) { assert.ok(Math.abs(actual - expected) < .15, `${label}: got ${actual}, expected ${expected}`); report.checks.push(label); }
 
 async function run(win) {
+  smokeWindow = win;
   win.setContentSize(1100, 760);
   win.webContents.setBackgroundThrottling(false);
   win.webContents.setAudioMuted(true);
   win.webContents.on('console-message', (event) => { const entry = consoleMessageFromEvent(event); if (entry.level >= 3) report.errors.push(entry.message); });
   const evaluate = (fn, arg) => win.webContents.executeJavaScript(`(${fn.toString()})(${JSON.stringify(arg)})`);
   await evaluate(() => __gaiaDebug.waitHome());
+  await evaluate(() => {
+    window.__smokeUncaught = [];
+    window.addEventListener('error', (event) => window.__smokeUncaught.push(String(event.error && event.error.stack || event.message)));
+    window.addEventListener('unhandledrejection', (event) => window.__smokeUncaught.push('unhandled rejection: ' + String(event.reason && event.reason.stack || event.reason)));
+  });
   const book = await makeFixture(sandbox);
   const fixedBook = await makeFixture(sandbox, true);
   await evaluate(book => __gaiaDebug.openBook(book), book);
@@ -64,9 +77,16 @@ async function run(win) {
   // 章节切换或窗口尺寸变化后，epub.js 会先销毁旧内容再挂载新内容；等到新内容可用再测量，
   // 否则固定等待可能落在中间态，取到空的 contents 列表。
   const measure = () => evaluate(async () => {
+    const rendition = state.current && state.current.rendition;
     const started = Date.now();
     let contents = null;
-    while (!(contents = state.current && state.current.rendition && state.current.rendition.getContents()[0]) && Date.now() - started < 6000) {
+    while (Date.now() - started < 6000) {
+      const all = rendition ? rendition.getContents() : [];
+      const location = rendition && rendition.currentLocation();
+      const wanted = location && location.start && location.start.index;
+      // 优先测当前显示的章节；切换过程中列表里可能同时有旧章节和新章节。
+      contents = all.find(item => item && (item.sectionIndex === wanted || item.section && item.section.index === wanted)) || all[0];
+      if (contents && contents.document && contents.document.body) break;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (!contents || !contents.document) throw new Error('EPUB contents were not attached within 6s');
@@ -88,6 +108,16 @@ async function run(win) {
       artWidth: art ? art.getBoundingClientRect().width : 0,
       location: state.current.rendition.currentLocation() };
   });
+  // 位置恢复是异步的：等到测量结果满足条件再断言，超时后返回最后一次结果。
+  const measureUntil = async (predicate, timeout) => {
+    const started = Date.now();
+    let result = await measure();
+    while (!predicate(result) && Date.now() - started < (timeout || 6000)) {
+      await wait(80);
+      result = await measure();
+    }
+    return result;
+  };
   const baseline = await measure();
   const sourceBefore = await evaluate(() => __gaiaDebug.getAiChapterSource());
   const petBefore = await evaluate(() => { const r = document.getElementById('gaia-pet').getBoundingClientRect(); return [r.width, r.height]; });
@@ -117,7 +147,20 @@ async function run(win) {
   near((await measure()).sizes.second, 27, 'new chapter inherits saved scaling despite a different authored size');
   await evaluate(book => __gaiaDebug.openBook(book), book);
   await wait(400);
-  const reopened = await measure();
+  // 记录页面可见性与帧率：relocated 事件依赖 requestAnimationFrame，窗口被遮挡时这些值能解释位置为何未恢复。
+  report.reopenDiagnostics = await evaluate(async () => {
+    let frames = 0;
+    const stop = performance.now() + 300;
+    const tick = () => { frames += 1; if (performance.now() < stop) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const c = state.current;
+    const location = c && c.rendition && c.rendition.currentLocation();
+    return { hidden: document.hidden, visibility: document.visibilityState, focus: document.hasFocus(), frames,
+      contents: c && c.rendition ? c.rendition.getContents().map(item => item.sectionIndex) : [],
+      href: location && location.start && location.start.href };
+  });
+  const reopened = await measureUntil(result => result.sizes.second != null);
   report.reopened = { setting: reopened.setting, sizes: reopened.sizes, location: reopened.location };
   near(reopened.sizes.second, 27, 'reopening restores both the chapter and font preference');
 

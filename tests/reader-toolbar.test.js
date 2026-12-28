@@ -79,5 +79,5 @@ test('EPUB 改变布局尺寸时只等待 resize 自带的定位，避免重复 
   const refresh = app.slice(app.indexOf('async function refreshReaderLayout('), app.indexOf('function scheduleReaderLayoutRefresh('));
   assert.match(refresh, /rendition\.once\('relocated', onRelocated\)/);
   assert.match(refresh, /rendition\.once\('displayError', onDisplayError\)/);
-  assert.match(refresh, /if \(resizeSettled\) await resizeSettled;\s*else await c\.rendition\.display\(target\)/);
+  assert.match(refresh, /if \(resizeSettled\) await resizeSettled;\s*else await displayEpubCfi\(c, target\)/);
 });
