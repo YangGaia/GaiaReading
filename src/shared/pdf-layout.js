@@ -62,6 +62,16 @@
     };
   }
 
+  /**
+   * PDF 排版前测量的版心尺寸与提交后的实际尺寸是否不一致。
+   * 工具栏会因“双页配对”按钮的出现或消失而换行，提交后的可用高度可能与测量时不同，
+   * 调用方据此按新尺寸追排一次。
+   */
+  function pdfViewportChanged(measured, current) {
+    if (!measured || !current) return false;
+    return Number(measured.width) !== Number(current.width) || Number(measured.height) !== Number(current.height);
+  }
+
   function pdfPageLabel(pages, totalPages) {
     const visible = (pages || []).filter(Number.isFinite);
     if (!visible.length) return '第 1 / ' + totalPages + ' 页';
@@ -76,6 +86,7 @@
     normalizeZoomMode,
     pdfLayoutForPage,
     calculatePdfScale,
+    pdfViewportChanged,
     pdfPageLabel,
   };
 });

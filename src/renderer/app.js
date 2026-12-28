@@ -34,6 +34,7 @@ const {
   normalizeZoomMode: normalizePdfZoomMode,
   pdfLayoutForPage,
   calculatePdfScale,
+  pdfViewportChanged,
   pdfPageLabel,
 } = window.GaiaPdfLayout;
 const {
@@ -73,7 +74,7 @@ const { pathKey: bookPathKey, READING_RECORD_KEYS } = window.GaiaBookImport;
 const temporaryBooks = new Map();
 const bookDropTargets = new WeakSet();
 const readerWheelGate = createWheelGate({ threshold: 60, cooldown: 250 });
-const pdfZoomRuntime = { timer: 0, anchor: null };
+const pdfZoomRuntime = { timer: 0, anchor: null, followUp: true };
 let bookSearchTimer = 0;
 let epubWindowResizeTimer = 0;
 let readerLayoutSyncVersion = 0;
@@ -1897,19 +1898,30 @@ function showPdfZoomStatus() {
   updatePdfZoomUi();
 }
 
-function schedulePdfZoomRender(anchor) {
+function cancelPendingPdfZoomRender() {
+  if (pdfZoomRuntime.timer) window.clearTimeout(pdfZoomRuntime.timer);
+  pdfZoomRuntime.timer = 0;
+  pdfZoomRuntime.anchor = null;
+  pdfZoomRuntime.followUp = true;
+}
+
+/** 排一次延后的 PDF 渲染；options.followUp === false 表示这是版心变化后的追排，不再继续追排。 */
+function schedulePdfZoomRender(anchor, options) {
   const c = state.current;
   if (!c || c.format !== 'pdf') return;
   pdfZoomRuntime.anchor = anchor;
+  pdfZoomRuntime.followUp = !(options && options.followUp === false);
   if (pdfZoomRuntime.timer) window.clearTimeout(pdfZoomRuntime.timer);
   const bookPath = c.path;
   pdfZoomRuntime.timer = window.setTimeout(() => {
     const pendingAnchor = pdfZoomRuntime.anchor;
+    const followUp = pdfZoomRuntime.followUp;
     pdfZoomRuntime.timer = 0;
     pdfZoomRuntime.anchor = null;
+    pdfZoomRuntime.followUp = true;
     if (!state.current || state.current.path !== bookPath || state.current.format !== 'pdf') return;
     rememberSettings();
-    renderPdfPage({ anchor: pendingAnchor }).catch((error) => console.error(error));
+    renderPdfPage({ anchor: pendingAnchor, followUp }).catch((error) => console.error(error));
   }, 80);
 }
 
@@ -1995,9 +2007,11 @@ async function renderPdfPage(options) {
   const fallbackSize = baseSizes.values().next().value || { width: 612, height: 792 };
   const slotSizes = layout.slots.map((pageNumber) => baseSizes.get(pageNumber) || fallbackSize);
   const gap = spread ? currentSpreadGap() : 0;
+  // 记下测量时的版心尺寸：工具栏换行会改变它，提交后需要据此判断是否追排。
+  const pdfViewport = { width: els.readerContent.clientWidth, height: els.readerContent.clientHeight };
   const scaleInfo = calculatePdfScale({
-    viewportWidth: els.readerContent.clientWidth,
-    viewportHeight: els.readerContent.clientHeight,
+    viewportWidth: pdfViewport.width,
+    viewportHeight: pdfViewport.height,
     pageSizes: slotSizes,
     gap,
     padding: 16,
@@ -2094,6 +2108,10 @@ async function renderPdfPage(options) {
       const progressPage = c.pdfVisiblePages[c.pdfVisiblePages.length - 1] || c.page;
       updateProgress((progressPage / c.pages) * 100, pdfStatusText(c));
       updatePdfZoomUi();
+      // 工具栏可能因配对按钮的出现或消失而换行，提交后的版心与测量时不同：按新尺寸追排一次，且只追一次以免循环。
+      if (renderOptions.followUp !== false && pdfViewportChanged(pdfViewport, { width: els.readerContent.clientWidth, height: els.readerContent.clientHeight })) {
+        schedulePdfZoomRender(centeredPdfZoomAnchor(), { followUp: false });
+      }
       if (!c.pdfHasText) els.readerStatus.textContent += ' · 当前页面无文字层，无法划线';
       saveProgress(c.path, { page: c.page, percent: (progressPage / c.pages) * 100 });
       return true;

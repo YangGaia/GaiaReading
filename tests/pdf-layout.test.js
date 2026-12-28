@@ -9,6 +9,7 @@ const {
   normalizeZoomMode,
   pdfLayoutForPage,
   calculatePdfScale,
+  pdfViewportChanged,
   pdfPageLabel,
 } = require('../src/shared/pdf-layout');
 
@@ -65,4 +66,30 @@ test('PDF 手动缩放支持 10% 到 400%', () => {
 test('PDF 页码状态能显示单页和跨页', () => {
   assert.strictEqual(pdfPageLabel([1], 10), '第 1 / 10 页');
   assert.strictEqual(pdfPageLabel([2, 3], 10), '第 2–3 / 10 页');
+});
+
+test('版心尺寸比较：工具栏换行导致高度变化时判定为变化，尺寸相同或缺失时判定为未变化', () => {
+  assert.strictEqual(pdfViewportChanged({ width: 1084, height: 595 }, { width: 1069, height: 543 }), true);
+  assert.strictEqual(pdfViewportChanged({ width: 1084, height: 595 }, { width: 1084, height: 595 }), false);
+  assert.strictEqual(pdfViewportChanged({ width: 1084, height: 595 }, { width: 1084, height: 543 }), true, '只变高也算变化');
+  assert.strictEqual(pdfViewportChanged({ width: '1084', height: '595' }, { width: 1084, height: 595 }), false, '数字字符串按数值比较');
+  assert.strictEqual(pdfViewportChanged(null, { width: 10, height: 10 }), false);
+  assert.strictEqual(pdfViewportChanged({ width: 10, height: 10 }, null), false);
+});
+
+test('PDF 提交后复查版心，工具栏换行时按新尺寸追排一次且不再继续追排', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const measure = app.indexOf('const pdfViewport = { width: els.readerContent.clientWidth');
+  const commit = app.indexOf('updatePdfZoomUi();', measure);
+  assert.ok(measure > 0 && commit > measure, '先测量再提交');
+  const scaleCall = app.slice(measure, app.indexOf('calculatePdfScale(', measure) + 200);
+  assert.ok(scaleCall.includes('viewportHeight: pdfViewport.height'), '缩放计算应使用记录的版心尺寸');
+  const after = app.slice(commit, commit + 600);
+  assert.ok(after.includes('renderOptions.followUp !== false'), '追排后的渲染不得再次追排');
+  assert.ok(after.includes('pdfViewportChanged(pdfViewport,'), '提交后应复查版心');
+  assert.ok(after.includes("schedulePdfZoomRender(centeredPdfZoomAnchor(), { followUp: false })"), '追排应关闭继续追排');
+  assert.ok(app.includes('renderPdfPage({ anchor: pendingAnchor, followUp })'), '延后渲染应传递追排标记');
+  assert.ok(app.includes('pdfZoomRuntime.followUp = true;'), '取消或执行后应复位标记');
 });
