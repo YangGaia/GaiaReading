@@ -21,9 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         node-version: [22, 24]
-    env:
-      # 单元测试不启动 Electron，跳过二进制下载可省下约 100 MB 与一半的安装时间。
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    # Electron 42 起 npm 包不再在安装时下载二进制，首次运行才按需获取；单元测试不启动 Electron，无需额外设置。
     steps:
       - uses: actions/checkout@v7
 
