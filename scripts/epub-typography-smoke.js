@@ -3,6 +3,9 @@
 // Real app + real EPUB renderer, with isolated books/preferences and no AI calls.
 const { app, BrowserWindow } = require('electron');
 const { consoleMessageFromEvent } = require('../src/shared/console-message');
+// 测试窗口被其他窗口完全遮挡时，Chromium 默认把页面标记为 hidden 并暂停渲染，断言会随屏幕上开着什么而漂移。
+// 关掉遮挡检测后页面始终按可见处理，测试窗口不必置顶，也不抢前台。
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -58,8 +61,15 @@ async function run(win) {
     }, percent);
     await wait(450);
   }
-  const measure = () => evaluate(() => {
-    const contents = state.current.rendition.getContents()[0];
+  // 章节切换或窗口尺寸变化后，epub.js 会先销毁旧内容再挂载新内容；等到新内容可用再测量，
+  // 否则固定等待可能落在中间态，取到空的 contents 列表。
+  const measure = () => evaluate(async () => {
+    const started = Date.now();
+    let contents = null;
+    while (!(contents = state.current && state.current.rendition && state.current.rendition.getContents()[0]) && Date.now() - started < 6000) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!contents || !contents.document) throw new Error('EPUB contents were not attached within 6s');
     const doc = contents.document;
     const sizes = {};
     const faces = {};

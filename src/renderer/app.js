@@ -1245,23 +1245,31 @@ function resolveReaderTextAnchor(root, anchor) {
 }
 
 function translateContentCfi(contents, cfi, toSource) {
-  const liveRoot = contents.document.body;
-  const originalRoot = window.GaiaReaderChinese.sourceRoot(liveRoot);
-  const fromRoot = toSource ? liveRoot : originalRoot;
-  const toRoot = toSource ? originalRoot : liveRoot;
-  const range = new window.ePub.CFI(cfi).toRange(fromRoot.ownerDocument);
-  const offsets = rangeTextOffsets(fromRoot, range, true);
-  if (!offsets) return cfi;
-  const mapOffset = toSource ? window.GaiaReaderChinese.sourceOffset : window.GaiaReaderChinese.displayOffset;
-  const converted = window.GaiaReaderChinese.rangeAt(
-    toRoot, mapOffset(liveRoot, offsets.start), mapOffset(liveRoot, offsets.end), range.collapsed && range.startOffset === 0
-  );
-  return contents.cfiFromRange(converted);
+  try {
+    const liveRoot = contents.document.body;
+    const originalRoot = window.GaiaReaderChinese.sourceRoot(liveRoot);
+    const fromRoot = toSource ? liveRoot : originalRoot;
+    const toRoot = toSource ? originalRoot : liveRoot;
+    const range = new window.ePub.CFI(cfi).toRange(fromRoot.ownerDocument);
+    const offsets = rangeTextOffsets(fromRoot, range, true);
+    if (!offsets) return cfi;
+    const mapOffset = toSource ? window.GaiaReaderChinese.sourceOffset : window.GaiaReaderChinese.displayOffset;
+    const converted = window.GaiaReaderChinese.rangeAt(
+      toRoot, mapOffset(liveRoot, offsets.start), mapOffset(liveRoot, offsets.end), range.collapsed && range.startOffset === 0
+    );
+    return contents.cfiFromRange(converted);
+  } catch (error) {
+    // relocated 事件是异步到达的：CFI 指向的章节可能正在重排或已被替换，路径对不上当前 DOM。
+    // 这种情况下保留未转换的 CFI，位置仍可恢复，只是不参与简繁坐标换算。
+    return cfi;
+  }
 }
 
 function epubCfiContents(current, cfi) {
-  const parsed = new window.ePub.CFI(cfi);
-  return current.rendition.getContents().find(contents => contents.sectionIndex === parsed.spinePos || contents.section && contents.section.index === parsed.spinePos);
+  let parsed;
+  try { parsed = new window.ePub.CFI(cfi); } catch (error) { return null; }
+  const contents = current.rendition.getContents().find(contents => contents.sectionIndex === parsed.spinePos || contents.section && contents.section.index === parsed.spinePos);
+  return contents && contents.document && contents.document.body ? contents : null;
 }
 
 function sourceEpubCfi(current, cfi) {
@@ -1281,7 +1289,10 @@ async function convertedEpubTarget(current, target) {
   if (!section) return target;
   await section.load(current.epub.load.bind(current.epub));
   const originalRoot = section.document.body || section.document.querySelector('body');
-  const originalRange = new window.ePub.CFI(target).toRange(section.document);
+  let originalRange;
+  // CFI 与原文档对不上时（例如书签来自另一版本）直接按原目标定位，不让异常中断位置恢复。
+  try { originalRange = new window.ePub.CFI(target).toRange(section.document); }
+  catch (error) { return target; }
   const offsets = rangeTextOffsets(originalRoot, originalRange, true);
   if (!offsets) return target;
   const convertedDocument = section.document.cloneNode(true);
