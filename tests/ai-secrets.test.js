@@ -131,6 +131,41 @@ test('apply 立即更新缓存，落盘在队列完成后可见', async (t) => {
   assert.deepEqual(fresh.read(), { 'profile-legacy': 'sk-legacy' });
 });
 
+test('加载尚未完成时发起的更新会排队，不会用空缓存覆盖已有密钥', async (t) => {
+  const { store, filePath, safeStorage } = fixture(t);
+  await store.load();
+  await store.update('a', 'sk-a');
+  // 用延迟解密模拟慢速加载。
+  const slow = fakeSafeStorage();
+  const originalDecrypt = slow.decryptStringAsync.bind(slow);
+  slow.decryptStringAsync = async (buffer) => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return originalDecrypt(buffer);
+  };
+  const late = new AiSecretStore({ filePath, safeStorage: slow });
+  const loading = late.load();
+  const updating = late.update('b', 'sk-b');
+  await Promise.all([loading, updating]);
+  const fresh = new AiSecretStore({ filePath, safeStorage: fakeSafeStorage() });
+  await fresh.load();
+  assert.deepEqual(fresh.read(), { a: 'sk-a', b: 'sk-b' }, '旧密钥保留，新密钥追加');
+});
+
+test('主进程不让密钥加载阻塞窗口创建，AI 相关 IPC 先等待加载完成', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  const ready = main.indexOf('aiSecretsReady = aiSecrets.load();');
+  assert.ok(ready > 0, '应保存加载 Promise');
+  assert.ok(ready < main.indexOf('createWindow();', main.indexOf('app.whenReady()')), '加载不阻塞窗口创建');
+  assert.ok(!/await aiSecrets\.load\(\)/.test(main), '启动阶段不得 await 加载');
+  const handlers = main.match(/ipcMain\.handle\('ai:[^']+'[^{]*\{/g) || [];
+  const needsKey = handlers.filter((head) => !head.includes('ai:chat:cancel'));
+  for (const head of needsKey) {
+    const body = main.slice(main.indexOf(head), main.indexOf(head) + 200);
+    assert.ok(body.includes('await aiSecretsReady;'), head + ' 应先等待密钥加载');
+  }
+  assert.equal(needsKey.length, 8);
+});
+
 test('构造参数缺失时拒绝创建', () => {
   const safeStorage = fakeSafeStorage();
   assert.throws(() => new AiSecretStore({ safeStorage }), /filePath/);

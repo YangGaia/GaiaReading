@@ -3,6 +3,7 @@
 // Electron integration test: records pixels during rendering, not only the final page.
 // Uses isolated preferences and generated books; optional local MOBI/AZW3 files are read only.
 const { app, BrowserWindow } = require('electron');
+const { consoleMessageFromEvent } = require('../src/shared/console-message');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -91,8 +92,9 @@ async function run(win) {
   win.setContentSize(1100, 760);
   win.webContents.setBackgroundThrottling(false);
   win.webContents.setAudioMuted(true);
-  win.webContents.on('console-message', (_event, level, message) => {
-    if (level >= 3) report.consoleErrors.push(message);
+  win.webContents.on('console-message', (event) => {
+    const entry = consoleMessageFromEvent(event);
+    if (entry.level >= 3) report.consoleErrors.push(entry.message);
   });
   const evaluate = (fn, arg) => win.webContents.executeJavaScript(`(${fn.toString()})(${JSON.stringify(arg)})`);
   await evaluate(() => window.__gaiaDebug.waitHome());

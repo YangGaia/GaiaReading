@@ -103,8 +103,9 @@ function writeSearchIndex(filePath, sections) {
 }
 
 // API Key 明文只在主进程内存中存在；磁盘上永远是通过 safeStorage 加密后的字节。
-// app ready 之后创建并加载一次，之后读取同步命中缓存，写入走串行队列。
+// app ready 后开始异步加载，不阻塞窗口创建；需要密钥的 IPC 处理器和写入队列都先等待 aiSecretsReady。
 let aiSecrets = null;
+let aiSecretsReady = Promise.resolve();
 
 function readAiSecrets() {
   return aiSecrets ? aiSecrets.read() : {};
@@ -417,8 +418,9 @@ function createWindow() {
 
   if (IS_SMOKE) {
     const messages = [];
-    mainWindow.webContents.on('console-message', (event, legacyLevel, legacyMessage) => {
-      messages.push(consoleMessageFromEvent(event, legacyLevel, legacyMessage));
+    mainWindow.webContents.on('console-message', (event) => {
+      // 只声明 event 一个参数：带更多参数时 Electron 35+ 会回退到已弃用的位置参数并打印警告。
+      messages.push(consoleMessageFromEvent(event));
     });
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
@@ -1638,8 +1640,12 @@ ipcMain.handle('state:set', (event, { key, value }) => {
 });
 ipcMain.handle('search:index:get', (event, filePath) => readSearchIndex(filePath));
 ipcMain.handle('search:index:set', (event, { filePath, sections }) => writeSearchIndex(filePath, sections));
-ipcMain.handle('ai:profiles:get', () => publicAiProfiles());
+ipcMain.handle('ai:profiles:get', async () => {
+  await aiSecretsReady;
+  return publicAiProfiles();
+});
 ipcMain.handle('ai:profile:save', async (event, payload) => {
+  await aiSecretsReady;
   const input = payload && typeof payload === 'object' ? payload : {};
   const profiles = getAiProfiles();
   const existingIndex = profiles.items.findIndex((item) => item.id === String(input.id || ''));
@@ -1657,7 +1663,8 @@ ipcMain.handle('ai:profile:save', async (event, payload) => {
   if (existingIndex < 0) new AiModelCache(store).adoptDraft(profile, aiKeyForProfile(profile));
   return publicAiProfiles(profiles);
 });
-ipcMain.handle('ai:profile:activate', (event, profileId) => {
+ipcMain.handle('ai:profile:activate', async (event, profileId) => {
+  await aiSecretsReady;
   const profiles = getAiProfiles();
   const profile = aiProfileById(profileId);
   profiles.activeId = profile.id;
@@ -1665,6 +1672,7 @@ ipcMain.handle('ai:profile:activate', (event, profileId) => {
   return publicAiProfiles(profiles);
 });
 ipcMain.handle('ai:profile:delete', async (event, profileId) => {
+  await aiSecretsReady;
   const profiles = getAiProfiles();
   if (profiles.items.length <= 1) throw new Error('至少需要保留一套 AI 接口');
   const index = profiles.items.findIndex((item) => item.id === String(profileId || ''));
@@ -1677,6 +1685,7 @@ ipcMain.handle('ai:profile:delete', async (event, profileId) => {
   return publicAiProfiles(profiles);
 });
 ipcMain.handle('ai:profile:test', async (event, profileId) => {
+  await aiSecretsReady;
   try {
     const profile = aiProfileById(profileId);
     const result = await GaiaAi.testConnection(aiFetch, profile, aiKeyForProfile(profile), { timeoutMs: 30000 });
@@ -1686,6 +1695,7 @@ ipcMain.handle('ai:profile:test', async (event, profileId) => {
   }
 });
 ipcMain.handle('ai:profile:models', async (event, payload) => {
+  await aiSecretsReady;
   try {
     const input = typeof payload === 'string' ? aiProfileById(payload) : payload || {};
     const existing = getAiProfiles().items.find(profile => profile.id === input.id);
@@ -1709,6 +1719,7 @@ ipcMain.handle('ai:chat:cancel', (event, requestId) => {
   return true;
 });
 ipcMain.handle('ai:chat', async (event, payload) => {
+  await aiSecretsReady;
   const input = payload && typeof payload === 'object' ? payload : {};
   const source = input.source && typeof input.source === 'object' ? input.source : {};
   const content = GaiaAi.cleanChapterText(source.content);
@@ -1733,6 +1744,7 @@ ipcMain.handle('ai:chat', async (event, payload) => {
   }
 });
 ipcMain.handle('ai:alice-comment', async (event, payload) => {
+  await aiSecretsReady;
   const input = payload && typeof payload === 'object' ? payload : {};
   const source = input.source && typeof input.source === 'object' ? input.source : {};
   const content = GaiaAi.cleanChapterText(source.content);
@@ -1784,7 +1796,7 @@ function setupMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   const storePath = path.join(app.getPath('userData'), 'gaia-reading.json');
   try {
     const upgrade = prepareDataFile(storePath, { appVersion: app.getVersion(), backupLimit: 5 });
@@ -1799,9 +1811,9 @@ app.whenReady().then(async () => {
     return;
   }
   store = new JsonStore(storePath);
-  // 必须在创建窗口之前完成：之后的 IPC 读取 API Key 都是同步命中缓存。
+  // 解密是异步的，这里不等待：窗口照旧同步创建，AI 相关 IPC 在读取密钥前各自等待 aiSecretsReady。
   aiSecrets = new AiSecretStore({ filePath: aiSecretFile(), safeStorage, warn: console.warn });
-  await aiSecrets.load();
+  aiSecretsReady = aiSecrets.load();
   importQueue = new ImportQueue({
     fork: () => utilityProcess.fork(path.join(__dirname, 'import-worker.js'), [], {
       serviceName: 'Gaia Reading 图书导入', execArgv: ['--max-old-space-size=256'], stdio: 'ignore',

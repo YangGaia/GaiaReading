@@ -28,9 +28,16 @@ class AiSecretStore {
   }
 
   /** 在 app ready 之后调用一次；解密失败不抛出，改为让后续 read() 抛出同一个错误。 */
-  async load() {
+  load() {
     this.loadError = null;
     this.cache = {};
+    const task = this.loadFromDisk();
+    // 加载完成前发起的写入在队列里等待，避免用空缓存覆盖磁盘上已有的密钥。
+    this.queue = task.catch(() => {});
+    return task;
+  }
+
+  async loadFromDisk() {
     if (!this.fs.existsSync(this.filePath)) return this.snapshot();
     try {
       if (!(await this.safeStorage.isAsyncEncryptionAvailable())) throw new Error(UNAVAILABLE_READ);

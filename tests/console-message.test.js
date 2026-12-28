@@ -32,5 +32,21 @@ test('主进程冒烟日志按数字等级过滤错误', () => {
   const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
   assert.ok(main.includes("require('./shared/console-message')"), 'main.js 应使用共享的 console-message 解析');
   assert.ok(main.includes('consoleMessageFromEvent('), 'console-message 处理器应经过统一解析');
+  assert.ok(main.includes("on('console-message', (event) => {"), '只声明 event 参数，避免 Electron 35+ 回退到已弃用的位置参数');
   assert.ok(main.includes('m.level >= 3'), '冒烟测试仍按数字等级 3 过滤错误');
+});
+
+test('冒烟脚本统一使用单参数的 console-message 监听', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = path.join(__dirname, '..', 'scripts');
+  const scripts = fs.readdirSync(dir).filter((name) => name.endsWith('-smoke.js')).map((name) => path.join(dir, name));
+  const users = scripts.filter((file) => fs.readFileSync(file, 'utf8').includes("'console-message'"));
+  assert.ok(users.length >= 10, '应覆盖所有冒烟脚本');
+  for (const file of users) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.ok(text.includes("require('../src/shared/console-message')"), path.basename(file) + ' 应引入共享解析');
+    assert.ok(text.includes("'console-message', (event) =>"), path.basename(file) + ' 应使用单参数监听');
+    assert.ok(!text.includes('(_event, level, message)'), path.basename(file) + ' 不应保留位置参数形态');
+  }
 });

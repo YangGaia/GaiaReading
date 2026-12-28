@@ -1,6 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow } = require('electron');
+const { consoleMessageFromEvent } = require('../src/shared/console-message');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -46,8 +47,9 @@ async function run(win) {
   win.setContentSize(1200, 820);
   win.webContents.setBackgroundThrottling(false);
   win.webContents.setAudioMuted(true);
-  win.webContents.on('console-message', (_event, level, message) => {
-    if (level >= 3) { report.errors.push(message); console.error(message); }
+  win.webContents.on('console-message', (event) => {
+    const entry = consoleMessageFromEvent(event);
+    if (entry.level >= 3) { report.errors.push(entry.message); console.error(entry.message); }
   });
   const evaluate = (callback, value) => win.webContents.executeJavaScript('(' + callback.toString() + ')(' + JSON.stringify(value) + ')');
   const shot = async name => {

@@ -3,6 +3,7 @@
 // Standalone design verification. Never loads src/main.js or the app preload.
 // Run: .\node_modules\.bin\electron.cmd scripts/home-preview-smoke.js
 const { app, BrowserWindow, nativeImage } = require('electron');
+const { consoleMessageFromEvent } = require('../src/shared/console-message');
 const { makeMatte } = require('./home-preview-matte');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -132,7 +133,7 @@ app.whenReady().then(async () => {
     if (!allowed) report.blockedRequests.push(details.url);
     callback({ cancel: !allowed });
   });
-  win.webContents.on('console-message', (_event, level, message) => { if (level >= 3) report.errors.push(message); });
+  win.webContents.on('console-message', (event) => { const entry = consoleMessageFromEvent(event); if (entry.level >= 3) report.errors.push(entry.message); });
   await win.loadFile(entry);
   win.showInactive();
   await evaluate(async () => {

@@ -4,6 +4,7 @@
 // All test books, preferences and screenshots live in a new temporary directory.
 // GAIA_UI_OUTPUT_DIR may point to another screenshot/report directory.
 const { app, BrowserWindow, shell } = require('electron');
+const { consoleMessageFromEvent } = require('../src/shared/console-message');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -73,8 +74,9 @@ function attachWindow(win) {
   runStarted = true;
   win.webContents.setBackgroundThrottling(false);
   win.webContents.setAudioMuted(true);
-  win.webContents.on('console-message', (_event, level, message) => {
-    if (level >= 3) { report.consoleErrors.push(message); console.error('UI_RENDERER:', message); }
+  win.webContents.on('console-message', (event) => {
+    const entry = consoleMessageFromEvent(event);
+    if (entry.level >= 3) { report.consoleErrors.push(entry.message); console.error('UI_RENDERER:', entry.message); }
   });
   const start = () => run(win).then(() => finish(), finish);
   start();
