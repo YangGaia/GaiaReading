@@ -19,6 +19,7 @@ const { repairEpubBuffer } = require('./shared/epub-repair');
 const GaiaAi = require('./shared/ai');
 const { AiModelCache } = require('./shared/ai-model-cache');
 const Lookup = require('./shared/lookup');
+const { installProcessGuards } = require('./shared/process-guards');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 protocol.registerSchemesAsPrivileged([
@@ -46,6 +47,9 @@ if (SHOT_DIR) {
     console.log('SHOT_USES_REAL_LIBRARY');
   }
 }
+
+// 尽早登记：启动阶段漏接的 Promise 拒绝只写日志，不升级为会让整个应用退出的未捕获异常；冒烟模式保持严格。
+installProcessGuards({ processObj: process, app, log: logImport, strict: IS_SMOKE });
 
 let mainWindow = null;
 let dictionaryWindow = null;
