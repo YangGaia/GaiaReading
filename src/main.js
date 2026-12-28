@@ -20,6 +20,7 @@ const GaiaAi = require('./shared/ai');
 const { AiModelCache } = require('./shared/ai-model-cache');
 const Lookup = require('./shared/lookup');
 const { installProcessGuards } = require('./shared/process-guards');
+const { consoleMessageFromEvent } = require('./shared/console-message');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 protocol.registerSchemesAsPrivileged([
@@ -427,8 +428,8 @@ function createWindow() {
 
   if (IS_SMOKE) {
     const messages = [];
-    mainWindow.webContents.on('console-message', (event, level, message) => {
-      messages.push({ level, message });
+    mainWindow.webContents.on('console-message', (event, legacyLevel, legacyMessage) => {
+      messages.push(consoleMessageFromEvent(event, legacyLevel, legacyMessage));
     });
     mainWindow.webContents.once('did-finish-load', async () => {
       try {

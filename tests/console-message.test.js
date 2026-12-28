@@ -1,0 +1,36 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { consoleMessageFromEvent, LEVEL_NUMBERS } = require('../src/shared/console-message');
+
+test('Electron 35+ 的事件对象形态：字符串等级映射为数字', () => {
+  assert.deepEqual(LEVEL_NUMBERS, { debug: 0, info: 1, warning: 2, error: 3 });
+  assert.deepEqual(consoleMessageFromEvent({ level: 'error', message: 'boom' }), { level: 3, message: 'boom' });
+  assert.deepEqual(consoleMessageFromEvent({ level: 'warning', message: 'careful' }), { level: 2, message: 'careful' });
+  assert.deepEqual(consoleMessageFromEvent({ level: 'info', message: 'ok' }), { level: 1, message: 'ok' });
+  assert.deepEqual(consoleMessageFromEvent({ level: 'debug', message: 'trace' }), { level: 0, message: 'trace' });
+});
+
+test('旧版位置参数形态：数字等级与消息原样保留', () => {
+  assert.deepEqual(consoleMessageFromEvent({}, 3, 'legacy error'), { level: 3, message: 'legacy error' });
+  assert.deepEqual(consoleMessageFromEvent({}, 1, 'legacy info'), { level: 1, message: 'legacy info' });
+});
+
+test('未知字符串等级不当作错误，缺失的参数安全回退', () => {
+  assert.deepEqual(consoleMessageFromEvent({ level: 'verbose', message: 'x' }), { level: 0, message: 'x' });
+  assert.deepEqual(consoleMessageFromEvent({ level: 'error' }), { level: 3, message: '' });
+  assert.deepEqual(consoleMessageFromEvent(undefined, undefined, undefined), { level: 0, message: '' });
+  assert.deepEqual(consoleMessageFromEvent(null, 'not-a-number', 42), { level: 0, message: '42' });
+});
+
+test('事件对象优先于位置参数', () => {
+  assert.deepEqual(consoleMessageFromEvent({ level: 'error', message: 'from event' }, 1, 'legacy'), { level: 3, message: 'from event' });
+});
+
+test('主进程冒烟日志按数字等级过滤错误', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  assert.ok(main.includes("require('./shared/console-message')"), 'main.js 应使用共享的 console-message 解析');
+  assert.ok(main.includes('consoleMessageFromEvent('), 'console-message 处理器应经过统一解析');
+  assert.ok(main.includes('m.level >= 3'), '冒烟测试仍按数字等级 3 过滤错误');
+});
