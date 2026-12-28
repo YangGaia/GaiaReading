@@ -361,6 +361,14 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  if (IS_SMOKE) {
+    // 冒烟断言依赖 rAF 与计时器持续运行。窗口被其他窗口完全遮挡时 Chromium 会把页面标记为 hidden 并暂停渲染，
+    // 结果就会取决于当时屏幕上开着什么。仅冒烟模式置顶，正式使用不受影响。
+    mainWindow.once('ready-to-show', () => {
+      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.moveTop();
+    });
+  }
   const importOwner = mainWindow.webContents.id;
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     logImport('renderer-exit', details);
@@ -1052,6 +1060,9 @@ function createWindow() {
             panel.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }));
             document.removeEventListener('wheel', detectPanelWheel);
             const panelWheelIsolated = !panelWheelBubbled;
+            // FPS 采样与阅读计时都以“窗口处于焦点”为前提；操作系统不一定把刚启动的冒烟窗口设为前台，
+            // 这里用现有的测试钩子固定为已聚焦，让结果不取决于当时哪个应用在前台。
+            GaiaPet.setWindowFocusedForTest(true);
             const fpsLabel = document.querySelector('.gaia-pet-fps');
             const fpsToggle = panel.querySelector('[data-fps-toggle]');
             fpsToggle.checked = false;
