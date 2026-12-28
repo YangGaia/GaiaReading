@@ -305,8 +305,9 @@ test('AI 章节助手接入首页、设置与阅读器并保护 API Key', () => 
   for (const bridge of ['aiProfilesGet', 'aiProfileSave', 'aiProfileActivate', 'aiProfileDelete', 'aiProfileTest', 'aiProfileModels', 'aiChat', 'aiChatCancel', 'aiAliceComment', 'dictionaryOpen', 'searchWeb']) {
     assert.ok(preload.includes(bridge), `preload 缺少 ${bridge}`);
   }
-  assert.ok(main.includes('safeStorage.encryptString'), 'API Key 必须通过 Electron safeStorage 加密');
-  assert.ok(main.includes('safeStorage.decryptString'), 'API Key 必须只在主进程解密');
+  const aiSecrets = fs.readFileSync(path.join(root, 'src', 'shared', 'ai-secrets.js'), 'utf8');
+  assert.ok(main.includes("require('./shared/ai-secrets')") && !main.includes('safeStorage.decryptString('), 'API Key 只经主进程的 AiSecretStore 解密');
+  assert.ok(aiSecrets.includes('safeStorage.encryptStringAsync') && aiSecrets.includes('safeStorage.decryptStringAsync'), 'API Key 必须通过 Electron safeStorage 异步方法加解密');
   assert.ok(main.includes("ipcMain.handle('ai:chat'"), '缺少受控 AI 对话 IPC');
   assert.ok(main.includes("ipcMain.handle('ai:chat:cancel'") && ai.includes('externalSignal.addEventListener'), 'AI 对话必须能取消实际网络请求');
   assert.ok(!main.includes("ipcMain.handle('ai:summarize'") && !preload.includes('aiSummarize'), '独立总结调用链应被移除');

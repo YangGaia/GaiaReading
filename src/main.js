@@ -18,6 +18,7 @@ const { MobiSessions } = require('./shared/mobi-sessions');
 const { repairEpubBuffer } = require('./shared/epub-repair');
 const GaiaAi = require('./shared/ai');
 const { AiModelCache } = require('./shared/ai-model-cache');
+const { AiSecretStore } = require('./shared/ai-secrets');
 const Lookup = require('./shared/lookup');
 const { installProcessGuards } = require('./shared/process-guards');
 const { consoleMessageFromEvent } = require('./shared/console-message');
@@ -101,40 +102,20 @@ function writeSearchIndex(filePath, sections) {
   return true;
 }
 
-function readAiSecrets() {
-  const secretPath = aiSecretFile();
-  if (!fs.existsSync(secretPath)) return {};
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储当前不可用，无法读取 API Key');
-  try {
-    const value = JSON.parse(safeStorage.decryptString(fs.readFileSync(secretPath)));
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  } catch (error) {
-    throw new Error('已保存的 API Key 无法解密，请重新填写');
-  }
-}
+// API Key 明文只在主进程内存中存在；磁盘上永远是通过 safeStorage 加密后的字节。
+// app ready 之后创建并加载一次，之后读取同步命中缓存，写入走串行队列。
+let aiSecrets = null;
 
-function writeAiSecrets(secrets) {
-  const secretPath = aiSecretFile();
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储当前不可用，API Key 不会以明文保存');
-  if (!Object.keys(secrets).length) {
-    try { if (fs.existsSync(secretPath)) fs.unlinkSync(secretPath); } catch (error) {}
-    return;
-  }
-  fs.mkdirSync(path.dirname(secretPath), { recursive: true });
-  fs.writeFileSync(secretPath, safeStorage.encryptString(JSON.stringify(secrets)));
+function readAiSecrets() {
+  return aiSecrets ? aiSecrets.read() : {};
 }
 
 function readAiSecret(profileId) {
-  return String(readAiSecrets()[String(profileId || '')] || '');
+  return aiSecrets ? aiSecrets.get(profileId) : '';
 }
 
 function writeAiSecret(profileId, value) {
-  const secret = String(value || '').trim();
-  const secrets = readAiSecrets();
-  const id = String(profileId || '');
-  if (secret) secrets[id] = secret;
-  else delete secrets[id];
-  writeAiSecrets(secrets);
+  return aiSecrets ? aiSecrets.update(profileId, value) : Promise.resolve();
 }
 
 function migrateLegacyAiProfile() {
@@ -155,7 +136,7 @@ function migrateLegacyAiProfile() {
     if (secrets[legacyScope] && !secrets[profile.id]) secrets[profile.id] = secrets[legacyScope];
     if (hadLegacySecret) {
       delete secrets[legacyScope];
-      writeAiSecrets(secrets);
+      if (aiSecrets) void aiSecrets.apply(secrets).catch((error) => console.warn('AI_KEY_MIGRATION_FAILED', error.message));
     }
   } catch (error) {
     console.warn('AI_KEY_MIGRATION_FAILED', error.message);
@@ -1647,7 +1628,7 @@ ipcMain.handle('state:set', (event, { key, value }) => {
 ipcMain.handle('search:index:get', (event, filePath) => readSearchIndex(filePath));
 ipcMain.handle('search:index:set', (event, { filePath, sections }) => writeSearchIndex(filePath, sections));
 ipcMain.handle('ai:profiles:get', () => publicAiProfiles());
-ipcMain.handle('ai:profile:save', (event, payload) => {
+ipcMain.handle('ai:profile:save', async (event, payload) => {
   const input = payload && typeof payload === 'object' ? payload : {};
   const profiles = getAiProfiles();
   const existingIndex = profiles.items.findIndex((item) => item.id === String(input.id || ''));
@@ -1655,9 +1636,9 @@ ipcMain.handle('ai:profile:save', (event, payload) => {
   const id = existingIndex >= 0 ? profiles.items[existingIndex].id : 'profile-' + crypto.randomUUID();
   const profile = GaiaAi.normalizeProfile({ ...input, id });
   const endpointChanged = existingIndex >= 0 && GaiaAi.secretScopeKey(profiles.items[existingIndex]) !== GaiaAi.secretScopeKey(profile);
-  if (input.clearApiKey === true) writeAiSecret(profile.id, '');
-  else if (String(input.apiKey || '').trim()) writeAiSecret(profile.id, input.apiKey);
-  else if (endpointChanged) writeAiSecret(profile.id, '');
+  if (input.clearApiKey === true) await writeAiSecret(profile.id, '');
+  else if (String(input.apiKey || '').trim()) await writeAiSecret(profile.id, input.apiKey);
+  else if (endpointChanged) await writeAiSecret(profile.id, '');
   if (existingIndex >= 0) profiles.items[existingIndex] = profile;
   else profiles.items.push(profile);
   if (existingIndex < 0 || input.activate === true) profiles.activeId = profile.id;
@@ -1672,13 +1653,13 @@ ipcMain.handle('ai:profile:activate', (event, profileId) => {
   store.set('aiProfiles', profiles);
   return publicAiProfiles(profiles);
 });
-ipcMain.handle('ai:profile:delete', (event, profileId) => {
+ipcMain.handle('ai:profile:delete', async (event, profileId) => {
   const profiles = getAiProfiles();
   if (profiles.items.length <= 1) throw new Error('至少需要保留一套 AI 接口');
   const index = profiles.items.findIndex((item) => item.id === String(profileId || ''));
   if (index < 0) throw new Error('要删除的 AI 接口不存在');
   const removed = profiles.items.splice(index, 1)[0];
-  writeAiSecret(removed.id, '');
+  await writeAiSecret(removed.id, '');
   new AiModelCache(store).remove(removed.id);
   if (profiles.activeId === removed.id) profiles.activeId = profiles.items[0].id;
   store.set('aiProfiles', profiles);
@@ -1792,7 +1773,7 @@ function setupMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const storePath = path.join(app.getPath('userData'), 'gaia-reading.json');
   try {
     const upgrade = prepareDataFile(storePath, { appVersion: app.getVersion(), backupLimit: 5 });
@@ -1807,6 +1788,9 @@ app.whenReady().then(() => {
     return;
   }
   store = new JsonStore(storePath);
+  // 必须在创建窗口之前完成：之后的 IPC 读取 API Key 都是同步命中缓存。
+  aiSecrets = new AiSecretStore({ filePath: aiSecretFile(), safeStorage, warn: console.warn });
+  await aiSecrets.load();
   importQueue = new ImportQueue({
     fork: () => utilityProcess.fork(path.join(__dirname, 'import-worker.js'), [], {
       serviceName: 'Gaia Reading 图书导入', execArgv: ['--max-old-space-size=256'], stdio: 'ignore',
