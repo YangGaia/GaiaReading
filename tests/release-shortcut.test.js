@@ -25,6 +25,12 @@ function create(root, desktop) {
   return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-ProjectRoot', root, '-DesktopPath', desktop], { encoding: 'utf8', windowsHide: true });
 }
 
+// .lnk 可能把长路径存成 8.3 短名（如 runneradmin → RUNNER~1），比对前统一解析成真实长路径。
+function canonical(value) {
+  const resolved = fs.realpathSync.native(value);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 test('桌面只创建快捷方式，目标、工作目录和图标指向 dist 内 exe', { skip: !windows }, t => {
   const { root, desktop, exe } = fixture(t);
   fs.writeFileSync(exe, 'test release fixture; never executed');
@@ -35,9 +41,11 @@ test('桌面只创建快捷方式，目标、工作目录和图标指向 dist �
     '$s=(New-Object -ComObject WScript.Shell).CreateShortcut(' + quote(shortcut.Shortcut) + '); $s | Select-Object TargetPath,WorkingDirectory,IconLocation | ConvertTo-Json'], { encoding: 'utf8', windowsHide: true });
   assert.equal(inspected.status, 0, inspected.stderr);
   const actual = JSON.parse(inspected.stdout);
-  assert.equal(actual.TargetPath, exe);
-  assert.equal(actual.WorkingDirectory, path.dirname(exe));
-  assert.equal(actual.IconLocation, exe + ',0');
+  assert.equal(canonical(actual.TargetPath), canonical(exe));
+  assert.equal(canonical(actual.WorkingDirectory), canonical(path.dirname(exe)));
+  const [iconPath, iconIndex] = String(actual.IconLocation).split(/,(?=[^,]*$)/);
+  assert.equal(canonical(iconPath), canonical(exe));
+  assert.equal(iconIndex, '0');
   assert.deepEqual(fs.readdirSync(desktop), ['Gaia.Reading.9.8.7.lnk']);
   assert.equal(fs.readFileSync(exe, 'utf8'), 'test release fixture; never executed');
   assert.equal(create(root, desktop).status, 0, '重复生成应可更新同一快捷方式');
